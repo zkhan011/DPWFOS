@@ -48,6 +48,8 @@ class AdminPagesTest {
   @MockBean TransactionTemplate transaction;
   @MockBean EndpointSettings endpoints;
   @MockBean MessageHistory history;
+  @MockBean RecoveryOperations recovery;
+  @MockBean com.dpw.fos.adapter.solace.SolaceConsumer solace;
   HttpClient client;
 
   @BeforeEach
@@ -242,5 +244,56 @@ class AdminPagesTest {
     var kafka = get("/admin/kafka/" + id);
     assertEquals(200, kafka.statusCode());
     assertTrue(kafka.body().contains("&lt;script&gt;"));
+  }
+
+  @Test
+  void controlCenterAndSolacePagesRenderAndRecoveryRequiresCsrf() throws Exception {
+    assertEquals(302, get("/admin/control-center").statusCode());
+    String token = signIn();
+    when(recovery.policy())
+        .thenReturn(Map.of("session_ttl_seconds", 43200, "job_wait_seconds", 86400, "revision", 0));
+    when(recovery.summary())
+        .thenReturn(Map.of("queued", 3, "delivered", 8, "waiting", 1, "review", 2));
+    when(solace.getState()).thenReturn("DISABLED");
+    when(solace.getQueue()).thenReturn("fos.fms.events.v1");
+    var center = get("/admin/control-center");
+    assertEquals(200, center.statusCode());
+    assertTrue(center.body().contains("Integration control center"));
+    java.nio.file.Files.writeString(
+        java.nio.file.Path.of("target/control-center-preview.html"), center.body());
+    assertTrue(center.body().contains("value=\"720\""));
+    assertEquals(200, get("/admin/solace").statusCode());
+    var id = UUID.randomUUID();
+    when(history.solaceDetail(id))
+        .thenReturn(
+            Map.of(
+                "topic",
+                "<script>bad()</script>",
+                "display_payload",
+                "<script>payload()</script>"));
+    var detail = get("/admin/solace/" + id);
+    assertEquals(200, detail.statusCode());
+    assertTrue(detail.body().contains("&lt;script&gt;"));
+    assertFalse(detail.body().contains("<script>"));
+    assertEquals(
+        403,
+        post(
+                "/admin/messages/" + id + "/recover",
+                "action=WAKE&reason=check+delivery&token=" + UUID.randomUUID())
+            .statusCode());
+    assertEquals(
+        403,
+        post(
+                "/admin/recovery/policy",
+                "sessionMinutes=5&waitMinutes=10&revision=0&reason=check+delivery")
+            .statusCode());
+    assertEquals(
+        302,
+        post(
+                "/admin/recovery/policy",
+                "sessionMinutes=5&waitMinutes=10&revision=0&reason=check+delivery&_csrf="
+                    + URLEncoder.encode(token, java.nio.charset.StandardCharsets.UTF_8))
+            .statusCode());
+    verify(recovery).policy(5, 10, 0, "admin", "check delivery");
   }
 }

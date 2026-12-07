@@ -67,8 +67,12 @@ public class DeliveryWorkers {
               w -> {
                 long start = System.nanoTime();
                 Outcome o;
-                if (w.simulatorMode() != null && !repo.simulatorReady(w))
+                if (repo.expiredUnsentDispatch(w))
+                  o = Outcome.of("EXPIRED", "JOB_WAIT_DEADLINE_EXCEEDED");
+                else if (w.simulatorMode() != null && !repo.simulatorReady(w))
                   o = Outcome.of("WAITING_SESSION", "SIMULATOR_DISABLED_OR_VEHICLE_LOGGED_OUT");
+                else if (!repo.sessionReady(w))
+                  o = Outcome.of("WAITING_SESSION", "FRESH_VEHICLE_LOGIN_REQUIRED");
                 else if (w.type() == MessageType.OPERATION_STATUS
                     && w.sourceTime().isBefore(Instant.now().minus(p.maxOperationAge())))
                   o = Outcome.of("EXPIRED", "STALE_OPERATION_STATUS");

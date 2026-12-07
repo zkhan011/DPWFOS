@@ -34,7 +34,7 @@ Manual simulator dispatch retains its separate saved destination. In local deplo
 
 Response bodies are bounded to 64 KiB. Timeouts, incomplete/oversized responses and attempts before this upgrade may have no body. Requests contain no captured Authorization headers. Known password/token/API-key fields are masked in JSON previews, and all displayed content is HTML-escaped. Non-JSON bodies are displayed as text. These diagnostics contain operational payloads and should only be available to authorized support users.
 
-The history contains accepted inbox messages; unauthenticated or contract-invalid HTTP requests do not create inbox entries. Kafka validation failures have their own log entries. A message may be accepted by FOS before delivery finishes: `ACCEPTED` in Kafka logs does not mean delivered to TOS. `UNKNOWN` and `REMOTE_ACCEPTED` still require counterpart reconciliation; this UI does not blindly replay them.
+The history contains accepted inbox messages; unauthenticated or contract-invalid HTTP requests do not create inbox entries. Kafka validation failures have their own log entries. A message may be accepted by FOS before delivery finishes: `ACCEPTED` in Kafka logs does not mean delivered to TOS. `UNKNOWN` and `REMOTE_ACCEPTED` require counterpart reconciliation. The recovery UI now records receiver evidence before resolving or resending them; see [Solace and recovery](solace-recovery.md).
 
 ## Kafka message log
 

@@ -10,7 +10,8 @@ public class RuntimeGuard {
   public RuntimeGuard(FosProperties p, Environment e) {
     boolean local = Arrays.asList(e.getActiveProfiles()).contains("local");
     if (p.devAuth() && (!local || p.production()))
-      throw new IllegalStateException("Local authentication requires SPRING_PROFILES_ACTIVE=local and fos.production=false");
+      throw new IllegalStateException(
+          "Local authentication requires SPRING_PROFILES_ACTIVE=local and fos.production=false");
     if (p.maxBytes() < 1
         || p.maxIdentifier() < 1
         || p.maxIdentifier() > 128
@@ -29,8 +30,9 @@ public class RuntimeGuard {
         && (!e.getProperty("server.ssl.enabled", Boolean.class, false)
             || !e.getProperty("management.server.ssl.enabled", Boolean.class, false)
             || !e.getRequiredProperty("spring.datasource.url").contains("sslmode=verify-full")
-            || !Set.of("SSL", "SASL_SSL")
-                .contains(e.getProperty("spring.kafka.properties.security.protocol", ""))))
+            || (e.getProperty("fos.kafka.enabled", Boolean.class, false)
+                && !Set.of("SSL", "SASL_SSL")
+                    .contains(e.getProperty("spring.kafka.properties.security.protocol", "")))))
       throw new IllegalStateException(
           "Production requires verified TLS for API, management, database and Kafka");
     if (p.production()

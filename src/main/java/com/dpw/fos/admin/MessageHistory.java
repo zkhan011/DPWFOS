@@ -48,7 +48,8 @@ ORDER BY i.received_at DESC,i.receipt_id LIMIT 26 OFFSET ?
     var rows =
         db.queryForList(
             """
-SELECT i.*,d.target,d.state,d.attempt_count,d.last_outcome,d.next_attempt_at,d.completed_at
+SELECT i.*,d.target,d.state,d.attempt_count,d.last_outcome,d.next_attempt_at,d.completed_at,
+(SELECT h.receipt_id FROM delivery h WHERE h.stream_key=d.stream_key AND h.sequence<d.sequence AND h.state NOT IN ('DELIVERED','CLOSED') ORDER BY h.sequence LIMIT 1) AS blocked_by
 FROM message_inbox i JOIN delivery d USING(receipt_id) WHERE i.receipt_id=?
 """,
             id);
@@ -102,6 +103,37 @@ ORDER BY k.received_at DESC,k.log_id LIMIT 26 OFFSET ?
         "display_payload",
         raw == null
             ? "Payload not retained (size limit or retention policy)."
+            : display(new String(raw, StandardCharsets.UTF_8)));
+    return row;
+  }
+
+  public List<Map<String, Object>> solace(int page, String search, String status) {
+    page(page, search);
+    return db.queryForList(
+        """
+SELECT l.log_id,l.received_at,l.topic,l.queue_name,l.status,l.failure_code,l.redelivered,l.receipt_id,i.msg_id,i.vehicle_id
+FROM solace_message_log l LEFT JOIN message_inbox i USING(receipt_id)
+WHERE (?='' OR i.msg_id=? OR i.vehicle_id=? OR l.receipt_id::text=?) AND (?='' OR l.status=?)
+ORDER BY l.received_at DESC,l.log_id LIMIT 26 OFFSET ?
+""",
+        search,
+        search,
+        search,
+        search,
+        status,
+        status,
+        page * 25);
+  }
+
+  public Map<String, Object> solaceDetail(UUID id) {
+    var rows = db.queryForList("SELECT * FROM solace_message_log WHERE log_id=?", id);
+    if (rows.isEmpty()) throw new FosException(404, "NOT_FOUND");
+    var row = rows.getFirst();
+    var raw = (byte[]) row.remove("raw_bytes");
+    row.put(
+        "display_payload",
+        raw == null
+            ? "Payload not retained (size or retention limit)."
             : display(new String(raw, StandardCharsets.UTF_8)));
     return row;
   }

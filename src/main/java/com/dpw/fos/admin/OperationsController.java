@@ -81,7 +81,8 @@ public class OperationsController {
             "REMOTE_ACCEPTED",
             "EXPIRED",
             "EXHAUSTED",
-            "WAITING_SESSION"));
+            "WAITING_SESSION",
+            "CLOSED"));
     m.addAttribute("section", "messages");
     return "messages";
   }
@@ -90,6 +91,7 @@ public class OperationsController {
   public String detail(@PathVariable UUID id, Model m, Authentication auth) {
     m.addAttribute("message", history.detail(id));
     m.addAttribute("attempts", history.attempts(id));
+    m.addAttribute("recoveryToken", UUID.randomUUID());
     m.addAttribute("section", "messages");
     audit.audit(auth.getName(), "MESSAGE_DETAIL_VIEW", id, null, "OK");
     return "message-detail";

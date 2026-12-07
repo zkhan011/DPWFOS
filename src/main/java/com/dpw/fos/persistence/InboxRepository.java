@@ -31,6 +31,10 @@ public class InboxRepository {
   private Receipt accept(MessageType type, Validated v, String metadata, String origin) {
     return tx.execute(
         s -> {
+          db.queryForObject(
+              "SELECT pg_advisory_xact_lock(hashtextextended(?,0)) IS NULL",
+              Boolean.class,
+              "ingress:" + type.source + ":" + type.name() + ":" + v.msgId());
           UUID id = UUID.randomUUID();
           int inserted =
               db.update(
@@ -208,7 +212,7 @@ ORDER BY i.received_at DESC,i.receipt_id LIMIT ? OFFSET ?
               reason);
           db.update(
               "UPDATE delivery SET"
-                  + " state='PENDING',next_attempt_at=clock_timestamp(),last_outcome='MANUAL_REPLAY'"
+                  + " state='PENDING',retry_cycle_start=attempt_count,next_attempt_at=clock_timestamp(),last_outcome='MANUAL_REPLAY'"
                   + " WHERE receipt_id=?",
               id);
           audit(actor, "REPLAY", id, reason, "PENDING");

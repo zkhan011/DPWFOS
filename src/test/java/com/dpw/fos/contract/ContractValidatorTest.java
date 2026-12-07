@@ -124,4 +124,21 @@ class ContractValidatorTest {
                 FosException.class, () -> v.validate(MessageType.LOGIN_LOGOUT, new byte[262145]))
             .status);
   }
+
+  @org.junit.jupiter.api.Test
+  void postgresUnsupportedUnicodeIsRejectedBeforePersistence() throws Exception {
+    var validator = new ContractValidator(com.dpw.fos.TestProperties.create());
+    String payload =
+        java.nio.file.Files.readString(
+            java.nio.file.Path.of("contracts/examples/vehicle-login-logout.json"));
+    for (String invalid : java.util.List.of("\\u0000", "\\ud800")) {
+      String changed = payload.replace("Operations User", invalid);
+      org.junit.jupiter.api.Assertions.assertThrows(
+          com.dpw.fos.domain.FosException.class,
+          () ->
+              validator.validate(
+                  com.dpw.fos.domain.MessageType.LOGIN_LOGOUT,
+                  changed.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+  }
 }

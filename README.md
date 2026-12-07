@@ -71,3 +71,7 @@ CI uploads the WAR, test reports and CycloneDX SBOM. Production contract/securit
 ## Endpoint configuration and message diagnostics
 
 The JSP console now includes **Endpoint settings**, **Message history**, and **Kafka logs**. Configure the four TOS/FMS receiver URLs without restarting, inspect request JSON and receiver responses per delivery attempt, and trace accepted or quarantined Kafka records by topic/partition/offset. See [operations console setup and retention](docs/operations-console.md). Apply Flyway migration V4 before upgrading.
+
+## Solace and operational recovery
+
+FOS can now consume FMS events from a durable Solace queue (including events published by FMS over MQTT). Solace and Kafka can be configured independently. The new **Control center** shows delivery blockers, session freshness and connection state, with audited recovery actions in each message. Missing logouts no longer leave vehicles eligible indefinitely; normal dispatches wait for a fresh login. See [Solace setup, recovery policy and edge-case behavior](docs/solace-recovery.md). Apply migration **V5** before upgrading and review the default 12-hour login / 24-hour unsent-job limits.
