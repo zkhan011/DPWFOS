@@ -83,4 +83,55 @@ class SolaceConsumerTest {
     verify(msg).ackMessage();
     consumer.close();
   }
+
+  @Test
+  void reportsLinkageFailureInsteadOfRemainingConnecting() {
+    var consumer =
+        new SolaceConsumer(
+            properties(true, "tcps://localhost:55443"),
+            mock(SolaceIngress.class),
+            TestProperties.create(),
+            new MockEnvironment());
+    consumer.runGuarded(
+        () -> {
+          throw new NoClassDefFoundError("io/netty/channel/MultiThreadIoEventLoopGroup");
+        });
+    assertEquals("FAILED", consumer.getState());
+    assertTrue(consumer.getError().contains("NoClassDefFoundError"));
+    assertEquals(
+        org.springframework.boot.actuate.health.Status.DOWN,
+        new SolaceHealthIndicator(consumer).health().getStatus());
+    consumer.close();
+  }
+
+  @Test
+  void sdkCanInitializeTransportWithManagedNetty() {
+    assertTimeoutPreemptively(
+        java.time.Duration.ofSeconds(15),
+        () -> {
+          // Reserve an unused local port, then close it: exercise real SDK transport without a
+          // broker.
+          int port;
+          try (var socket =
+              new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+            port = socket.getLocalPort();
+          }
+          var config = new JCSMPProperties();
+          config.setProperty(JCSMPProperties.HOST, "tcp://localhost:" + port);
+          config.setProperty(JCSMPProperties.VPN_NAME, "default");
+          config.setProperty(JCSMPProperties.USERNAME, "test");
+          var channel = new JCSMPChannelProperties();
+          channel.setConnectTimeoutInMillis(1000);
+          channel.setConnectRetries(0);
+          channel.setReconnectRetries(0);
+          config.setProperty(JCSMPProperties.CLIENT_CHANNEL_PROPERTIES, channel);
+          var session = JCSMPFactory.onlyInstance().createSession(config);
+          try {
+            // A connection refusal is expected; a linkage error is a dependency regression.
+            assertThrows(JCSMPException.class, session::connect);
+          } finally {
+            session.closeSession();
+          }
+        });
+  }
 }
