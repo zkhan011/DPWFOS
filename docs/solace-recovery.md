@@ -93,3 +93,11 @@ Tests include real PostgreSQL recovery/session scenarios, actual JSP rendering/C
 - [Receiving guaranteed messages and durable queues](https://docs.solace.com/API/API-Developer-Guide-JCSMP/JCSMP-API-Receiving-Guaranteed-Messages.htm)
 - [Application acknowledgments](https://docs.solace.com/API/API-Developer-Guide-JCSMP/JCSMP-API-Acknowledging-Messages.htm)
 - [JCSMP connection and TLS properties](https://docs.solace.com/API-Developer-Online-Ref-Documentation/java/com/solacesystems/jcsmp/JCSMPProperties.html)
+
+## Java dependency compatibility and a consumer stuck at CONNECTING
+
+Spring Boot 3 uses Netty 4.1. Keep JCSMP at 10.28.2 with this application; JCSMP 10.29 and later require Netty 4.2.7+ and are not supported with Spring Boot 3 according to the [Solace compatibility guide](https://docs.solace.com/API/API-Developer-Guide-JCSMP/JCSMP-API-Supported-Environments.htm). Do not upgrade JCSMP independently of the framework dependency baseline.
+
+The previous JCSMP 10.30.2 / Netty 4.1 combination reproduces `NoClassDefFoundError: io/netty/channel/MultiThreadIoEventLoopGroup` during session creation. A binary linkage error could previously terminate the submitted consumer task silently while the UI stayed CONNECTING. The consumer now reports FAILED for linkage errors and logs the stack trace. The UI also shows the last connection phase: CONFIGURING_TLS, CREATING_SESSION, CONNECTING_BROKER, BINDING_QUEUE or RECEIVING. Ordinary failures retain reconnect/backoff behavior. Readiness is down for FAILED.
+
+After upgrading, stop the application, reload Maven dependencies, run `mvnw.cmd clean verify`, and restart the rebuilt application. Inspect `mvnw.cmd dependency:tree -Dincludes=com.solacesystems:sol-jcsmp,io.netty:*` if an IDE still uses old jars. Keep TLS verification enabled; this dependency correction does not require changing broker credentials or weakening trust checks.
