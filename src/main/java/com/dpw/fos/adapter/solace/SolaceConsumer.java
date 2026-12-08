@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
@@ -14,6 +16,8 @@ import org.springframework.stereotype.Component;
 @Component
 @EnableConfigurationProperties(SolaceProperties.class)
 public class SolaceConsumer {
+  private static final Logger log = LoggerFactory.getLogger(SolaceConsumer.class);
+  private volatile String phase = "IDLE";
   private final SolaceProperties p;
   private final SolaceIngress ingress;
   private final FosProperties fos;
@@ -41,7 +45,24 @@ public class SolaceConsumer {
 
   @PostConstruct
   public void start() {
-    if (p.enabled()) worker.submit(this::run);
+    if (p.enabled()) worker.execute(() -> runGuarded(this::run));
+  }
+
+  // LinkageError is not an Exception. ExecutorService.submit used to hide it in an unread Future.
+  void runGuarded(Runnable task) {
+    try {
+      task.run();
+    } catch (LinkageError e) {
+      state = "FAILED";
+      error =
+          e.getClass().getSimpleName()
+              + ": incompatible Java dependencies; rebuild the application";
+      log.error("Solace consumer failed during {}: incompatible runtime dependencies", phase, e);
+    }
+  }
+
+  public String getPhase() {
+    return phase;
   }
 
   private void run() {
@@ -49,6 +70,8 @@ public class SolaceConsumer {
     while (!stopping) {
       try {
         state = "CONNECTING";
+        phase = "CONFIGURING_TLS";
+        log.info("Solace connection attempt: configuring client and TLS");
         var config = new JCSMPProperties();
         config.setProperty(JCSMPProperties.HOST, p.host());
         config.setProperty(JCSMPProperties.VPN_NAME, p.vpn());
@@ -65,15 +88,22 @@ public class SolaceConsumer {
         channel.setConnectRetries(0);
         channel.setReconnectRetries(0);
         config.setProperty(JCSMPProperties.CLIENT_CHANNEL_PROPERTIES, channel);
+        phase = "CREATING_SESSION";
         session = JCSMPFactory.onlyInstance().createSession(config);
+        phase = "CONNECTING_BROKER";
+        log.info("Solace phase: {}", phase);
         session.connect();
+        phase = "BINDING_QUEUE";
+        log.info("Solace phase: {}", phase);
         var options = new ConsumerFlowProperties();
         options.setEndpoint(JCSMPFactory.onlyInstance().createQueue(p.queue()));
         options.setAckMode(JCSMPProperties.SUPPORTED_MESSAGE_ACK_CLIENT);
         options.setTransportWindowSize(1);
         flow = session.createFlow(null, options);
         flow.start();
+        phase = "RECEIVING";
         state = "CONNECTED";
+        log.info("Solace queue consumer connected");
         error = "";
         while (!stopping) {
           BytesXMLMessage message = flow.receive(1000);
@@ -85,7 +115,9 @@ public class SolaceConsumer {
       } catch (Exception e) {
         if (!stopping) {
           state = "RECONNECTING";
-          error = e.getClass().getSimpleName();
+          error = phase + ": " + e.getClass().getSimpleName();
+          // Do not log exception messages here: processing errors can contain event payloads.
+          log.warn("Solace retry after failure during {} ({})", phase, e.getClass().getName());
         }
       } finally {
         disconnect();
