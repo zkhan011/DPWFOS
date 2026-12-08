@@ -2,6 +2,7 @@ package com.dpw.fos.admin;
 
 import com.dpw.fos.config.FosProperties;
 import com.dpw.fos.domain.FosException;
+import com.dpw.fos.domain.MessageType;
 import com.dpw.fos.persistence.InboxRepository;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -148,7 +149,7 @@ FROM delivery d JOIN message_inbox i USING(receipt_id) WHERE d.receipt_id=? FOR 
           }
           if (next.equals("PENDING")) {
             if (row.get("raw_payload") == null) throw new FosException(409, "PAYLOAD_NOT_RETAINED");
-            if ("OPERATION_STATUS".equals(row.get("message_type"))
+            if (MessageType.valueOf((String) row.get("message_type")).realtimeStatus()
                 && Boolean.TRUE.equals(row.get("stale_operation")))
               throw new FosException(409, "STALE_OPERATION_CANNOT_RESEND");
           }

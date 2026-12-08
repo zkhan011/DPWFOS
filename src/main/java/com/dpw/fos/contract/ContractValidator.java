@@ -34,7 +34,32 @@ public class ContractValidator {
       String msgId,
       String vehicleId,
       OffsetDateTime time,
-      String timestamp) {}
+      String timestamp) {
+    public String orderingKey() {
+      if (!json.has("gantryGPos")) return vehicleId;
+      if (json.hasNonNull("craneId")) return "crane:" + json.get("craneId").textValue();
+      // Required area provides stable identity even without a selected crane or vehicle.
+      var a = json.get("area");
+      var pos = a.get("toPosition");
+      var key =
+          a.get("type").asText().equals("YARD")
+              ? List.of(
+                  "YARD",
+                  pos.get("blockId").asText(),
+                  pos.get("bay").asText(),
+                  pos.get("laneNo").asText())
+              : List.of("QC", pos.get("QCId").asText(), pos.get("laneNo").asText());
+      try {
+        return "area:"
+            + HexFormat.of()
+                .formatHex(
+                    MessageDigest.getInstance("SHA-256")
+                        .digest(new ObjectMapper().writeValueAsBytes(key)));
+      } catch (Exception e) {
+        throw new IllegalStateException(e);
+      }
+    }
+  }
 
   public Validated validate(MessageType type, byte[] bytes) {
     if (bytes.length > p.maxBytes()) throw new FosException(413, "PAYLOAD_TOO_LARGE");
@@ -47,9 +72,18 @@ public class ContractValidator {
             case LOGIN_LOGOUT -> "action userId userName";
             case YARD_EVENT -> "jobId eventType toPosition";
             case OPERATION_STATUS -> "area craneId TPStatus";
+            case VEHICLE_STATUS ->
+                "longitude latitude angle currentPos restElectric speed truckMode";
+            case CRANE_OPERATION_STATUS ->
+                "craneId area gantryGPos trolleyPos hoistPos spreader lane gantryMoveStatus";
           };
       object(n, "msgId eventTimestamp vehicleId " + extra);
-      String id = str(n, "msgId"), vehicle = str(n, "vehicleId"), ts = str(n, "eventTimestamp");
+      String id = str(n, "msgId"), ts = str(n, "eventTimestamp");
+      String vehicle;
+      if (type == MessageType.CRANE_OPERATION_STATUS) {
+        nullable(n, "vehicleId");
+        vehicle = n.hasNonNull("vehicleId") ? str(n, "vehicleId") : null;
+      } else vehicle = str(n, "vehicleId");
       OffsetDateTime time = OffsetDateTime.parse(ts);
       if (time.toInstant().isAfter(Instant.now().plus(p.maxFutureSkew()))) bad();
       switch (type) {
@@ -90,6 +124,38 @@ public class ContractValidator {
           en(n, "eventType", "TZ TP EXIT");
           yard(n.get("toPosition"));
         }
+        case VEHICLE_STATUS -> {
+          number(n, "longitude", -180, 180, true);
+          number(n, "latitude", -90, 90, true);
+          number(n, "angle", 0, 360, true);
+          nullable(n, "currentPos");
+          number(n, "restElectric", 0, 100, false);
+          number(n, "speed", 0, Double.MAX_VALUE, false);
+          integer(n, "truckMode", false, 0, 1, 2, 3, 4);
+        }
+        case CRANE_OPERATION_STATUS -> {
+          area(n.get("area"));
+          nullable(n, "craneId");
+          integer(n, "gantryGPos", false);
+          integer(n, "trolleyPos", false);
+          integer(n, "hoistPos", false);
+          integer(n, "gantryMoveStatus", false, 0, 1, 2, 3);
+          for (var entry : optionalArray(n, "spreader")) {
+            object(entry, "SpreaderSize landedSignal twistLockStatus vehicleId");
+            integer(entry, "SpreaderSize", true, 0, 20, 40, 45, 220);
+            integer(entry, "landedSignal", true, 0, 1);
+            integer(entry, "twistLockStatus", true, 0, 1, 2);
+            nullable(entry, "vehicleId");
+          }
+          Set<String> lanes = new HashSet<>();
+          for (var entry : optionalArray(n, "lane")) {
+            object(entry, "laneId cpsStatus CmdType offset");
+            if (!lanes.add(str(entry, "laneId"))) bad();
+            integer(entry, "cpsStatus", false, 0, 1);
+            integer(entry, "CmdType", false, 0, 1, 2, 3);
+            integer(entry, "offset", false);
+          }
+        }
         case OPERATION_STATUS -> {
           JsonNode area = n.get("area");
           object(area, "type toPosition");
@@ -122,6 +188,37 @@ public class ContractValidator {
     } catch (Exception e) {
       throw new FosException(400, "INVALID_CONTRACT");
     }
+  }
+
+  private void area(JsonNode n) {
+    object(n, "type toPosition");
+    en(n, "type", "YARD QC");
+    if (n.get("type").asText().equals("YARD")) yard(n.get("toPosition"));
+    else crane(n.get("toPosition"), false);
+  }
+
+  private Iterable<JsonNode> optionalArray(JsonNode n, String key) {
+    var v = n.get(key);
+    if (v == null || v.isNull()) return List.of();
+    if (!v.isArray()) bad();
+    return v;
+  }
+
+  private void integer(JsonNode n, String key, boolean nullable, int... allowed) {
+    var v = n.get(key);
+    if (nullable && (v == null || v.isNull())) return;
+    if (v == null || !v.isIntegralNumber() || !v.canConvertToInt()) bad();
+    if (allowed.length > 0 && Arrays.stream(allowed).noneMatch(x -> x == v.intValue())) bad();
+  }
+
+  private void number(JsonNode n, String key, double min, double max, boolean nullable) {
+    var v = n.get(key);
+    if (nullable && (v == null || v.isNull())) return;
+    if (v == null
+        || !v.isNumber()
+        || !Double.isFinite(v.doubleValue())
+        || v.doubleValue() < min
+        || v.doubleValue() > max) bad();
   }
 
   private void validUnicode(JsonNode node) {

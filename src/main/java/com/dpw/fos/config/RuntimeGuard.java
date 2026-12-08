@@ -46,6 +46,15 @@ public class RuntimeGuard {
                         "vehicle-yard-event",
                         "vehicle-operation-status"))))
       throw new IllegalStateException("All approved production routes required");
+    if (p.production()
+        && e.getProperty("fos.solace.enabled", Boolean.class, false)
+        && e.getProperty("fos.solace.status-queues.enabled", Boolean.class, true)
+        && (p.targets() == null
+            || !p.targets()
+                .keySet()
+                .containsAll(Set.of("vehicle-status", "crane-operation-status"))))
+      throw new IllegalStateException(
+          "Solace status queues require vehicle-status and crane-operation-status routes");
     if (p.targets() != null)
       p.targets()
           .forEach(

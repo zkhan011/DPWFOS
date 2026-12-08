@@ -134,4 +134,85 @@ class SolaceConsumerTest {
           }
         });
   }
+
+  @Test
+  void dedicatedQueuesRouteIndependentlyAndAcknowledgeOnlyAfterCommit() {
+    var ingress = mock(SolaceIngress.class);
+    var queues = new StatusQueueProperties(true, false, "vehicle", "operation", "crane");
+    var consumer =
+        new SolaceConsumer(
+            properties(true, "tcps://localhost:55443"),
+            ingress,
+            TestProperties.create(),
+            new MockEnvironment(),
+            queues);
+    try {
+      assertEquals(3, consumer.getConnections().size());
+      var types =
+          new com.dpw.fos.domain.MessageType[] {
+            com.dpw.fos.domain.MessageType.VEHICLE_STATUS,
+            com.dpw.fos.domain.MessageType.OPERATION_STATUS,
+            com.dpw.fos.domain.MessageType.CRANE_OPERATION_STATUS
+          };
+      for (int i = 0; i < 3; i++) {
+        var child = consumer.getConnections().get(i);
+        var msg = mock(TextMessage.class);
+        when(msg.getText()).thenReturn("{}");
+        when(msg.getDestination())
+            .thenReturn(JCSMPFactory.onlyInstance().createTopic("publisher/topic"));
+        when(ingress.acceptBound(
+                eq(child.getQueue()), eq(types[i]), anyString(), any(), anyBoolean(), any(), any()))
+            .thenReturn("ACCEPTED");
+        child.process(msg);
+        var ordered = inOrder(ingress, msg);
+        ordered
+            .verify(ingress)
+            .acceptBound(
+                eq(child.getQueue()),
+                eq(types[i]),
+                eq("publisher/topic"),
+                any(),
+                eq(false),
+                any(),
+                isNull());
+        ordered.verify(msg).ackMessage();
+      }
+      assertEquals(3, consumer.getAccepted());
+      consumer
+          .getConnections()
+          .getFirst()
+          .runGuarded(
+              () -> {
+                throw new NoClassDefFoundError("test");
+              });
+      assertEquals("FAILED", consumer.getState());
+      assertEquals("DISABLED", consumer.getConnections().get(1).getState());
+      var msg = mock(TextMessage.class);
+      when(msg.getText()).thenReturn("{}");
+      when(ingress.acceptBound(eq("crane"), any(), anyString(), any(), anyBoolean(), any(), any()))
+          .thenThrow(new DataAccessResourceFailureException("down"));
+      assertThrows(
+          DataAccessResourceFailureException.class,
+          () -> consumer.getConnections().get(2).process(msg));
+      verify(msg, never()).ackMessage();
+    } finally {
+      consumer.close();
+    }
+  }
+
+  @Test
+  void rejectsDuplicateQueuesAndEmptySelection() {
+    assertThrows(
+        IllegalStateException.class,
+        () -> new StatusQueueProperties(true, false, "same", "same", "crane").bindings());
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            new SolaceConsumer(
+                properties(true, "tcps://localhost:55443"),
+                mock(SolaceIngress.class),
+                TestProperties.create(),
+                new MockEnvironment(),
+                new StatusQueueProperties(false, false, "v", "o", "c")));
+  }
 }

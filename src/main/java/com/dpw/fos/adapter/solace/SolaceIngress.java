@@ -51,6 +51,17 @@ public class SolaceIngress {
       boolean redelivered,
       byte[] raw,
       String transportFailure) {
+    return acceptBound(p.queue(), null, topic, brokerMessageId, redelivered, raw, transportFailure);
+  }
+
+  public String acceptBound(
+      String queue,
+      MessageType boundType,
+      String topic,
+      String brokerMessageId,
+      boolean redelivered,
+      byte[] raw,
+      String transportFailure) {
     // Validation happens before opening the DB transaction. Identity conflicts are checked before
     // inbox.accept to avoid catching an exception from a nested REQUIRED transaction.
     ContractValidator.Validated value = null;
@@ -58,7 +69,7 @@ public class SolaceIngress {
     String failure = transportFailure;
     if (failure == null)
       try {
-        type = type(topic);
+        type = boundType == null ? type(topic) : boundType;
         value = validator.validate(type, raw);
       } catch (FosException e) {
         failure = e.code;
@@ -89,7 +100,7 @@ public class SolaceIngress {
                     validated.msgId());
             if (!prior.isEmpty() && !validated.hash().equals(prior.getFirst().get("payload_hash")))
               result = "IDENTITY_CONFLICT";
-            else receipt = inbox.accept(messageType, validated, metadata(topic)).receiptId();
+            else receipt = inbox.accept(messageType, validated, metadata(queue, topic)).receiptId();
           }
           db.update(
               """
@@ -98,7 +109,7 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
 """,
               UUID.randomUUID(),
               p.brokerId(),
-              p.queue(),
+              queue,
               safe(topic, 1024),
               safe(brokerMessageId, 256),
               redelivered,
@@ -112,11 +123,10 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
         });
   }
 
-  private String metadata(String topic) {
+  private String metadata(String queue, String topic) {
     try {
       return mapper.writeValueAsString(
-          Map.of(
-              "transport", "SOLACE", "broker", p.brokerId(), "queue", p.queue(), "topic", topic));
+          Map.of("transport", "SOLACE", "broker", p.brokerId(), "queue", queue, "topic", topic));
     } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
       throw new IllegalStateException(e);
     }

@@ -1,0 +1,33 @@
+{
+  "msgId": "CRANE-20261208-000001",
+  "eventTimestamp": "2026-12-08T10:00:00.000+04:00",
+  "craneId": "QC01",
+  "vehicleId": "T501",
+  "area": {
+    "type": "QC",
+    "toPosition": {
+      "QCId": "QC01",
+      "laneNo": "02"
+    }
+  },
+  "gantryGPos": 1250,
+  "trolleyPos": 3560,
+  "hoistPos": 1820,
+  "spreader": [
+    {
+      "SpreaderSize": 40,
+      "landedSignal": 1,
+      "twistLockStatus": 1,
+      "vehicleId": "T501"
+    }
+  ],
+  "lane": [
+    {
+      "laneId": "02",
+      "cpsStatus": 1,
+      "CmdType": 1,
+      "offset": 35
+    }
+  ],
+  "gantryMoveStatus": 3
+}
