@@ -1,0 +1,9 @@
+# Activate together with local: SPRING_PROFILES_ACTIVE=local,solace-local
+# Supply FOS_SOLACE_HOST/VPN/USER/PASSWORD and provision the durable queue first.
+fos:
+  kafka:
+    enabled: false
+  simulator:
+    available: false
+  solace:
+    enabled: true

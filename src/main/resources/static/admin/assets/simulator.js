@@ -37,7 +37,7 @@
     let vehicle;
     try { vehicle = JSON.parse(editor.value).vehicleId; } catch (_) { /* backend performs full validation */ }
     const settings = snapshot?.settings;
-    const loggedIn = snapshot?.vehicles.some(v => v.vehicle_id === vehicle && v.origin === settings.mode && v.action === 'IN');
+    const loggedIn = snapshot?.vehicles.some(v => v.vehicle_id === vehicle && v.origin === settings.mode && v.eligible === true);
     send.disabled = !connected || !snapshot?.enabled || dirty || sending || !loggedIn;
     el('dispatch-hint').textContent = !connected ? 'Live status unavailable. Sending is disabled.'
       : dirty ? 'Save FMS settings before sending.' : !snapshot.enabled ? 'Enable the simulator module first.'
@@ -51,17 +51,17 @@
     try {
       const data = await request('/status');
       if (revision !== null && revision !== data.settings.revision && dirty)
-        result('FMS settings changed in another session. Your edits are preserved; saving now will update the latest revision.');
-      snapshot = data; revision = data.settings.revision; connected = true;
+        result('FMS settings changed in another session. Your edits are preserved. Reload settings before saving; your old revision will be rejected.');
+      snapshot = data; if (!dirty) revision = data.settings.revision; connected = true;
       if (!dirty) { mode.value = data.settings.mode; url.value = data.settings.fms_url; idem.checked = data.settings.idempotency_confirmed; }
       el('live-status').textContent = 'Live · ' + new Date().toLocaleTimeString();
       el('route-summary').textContent = 'Saved mode: ' + data.settings.mode + (data.settings.mode === 'REAL' ? ' · ' + data.settings.fms_url : ' · loopback mock receiver');
       const previous = select.value;
       select.replaceChildren(new Option('Choose a logged-in vehicle', ''));
-      data.vehicles.filter(v => v.origin === data.settings.mode && v.action === 'IN')
+      data.vehicles.filter(v => v.origin === data.settings.mode && v.eligible === true)
         .forEach(v => select.add(new Option(v.vehicle_id + ' · ' + v.user_name, v.vehicle_id)));
       if ([...select.options].some(o => o.value === previous)) select.value = previous;
-      table('vehicle-status', data.vehicles.map(v => ({...v, status: v.action === 'IN' ? 'Logged in' : 'Logged out'})),
+      table('vehicle-status', data.vehicles.map(v => ({...v, status: v.session_status})),
         ['origin','vehicle_id','status','user_name','event_time'], 'No vehicle sessions received.');
       table('session-events',data.events,['received_at','origin','vehicle_id','action','user_name','event_time'],'Waiting for FMS login/logout events.');
       table('manual-deliveries',data.dispatches,['msg_id','vehicle_id','mode','destination','state','last_outcome'],'No manual jobs submitted.');
@@ -70,6 +70,7 @@
   }
   [mode,url,idem].forEach(input => input.addEventListener('input', () => { dirty = true; updateGate(); }));
   editor.addEventListener('input', updateGate);
+  el('reload-fms-settings').addEventListener('click',async()=>{dirty=false;await refresh();result('Saved FMS settings reloaded. Your job draft is unchanged.');});
   el('fms-settings').addEventListener('submit', async event => {
     event.preventDefault();
     try {

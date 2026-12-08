@@ -120,8 +120,14 @@ public class SimulatorConsole {
         modules.enabled("simulator"),
         "vehicles",
         db.queryForList(
-            "SELECT origin,vehicle_id,action,user_id,user_name,event_time,received_at FROM"
-                + " vehicle_session ORDER BY received_at DESC LIMIT 500"),
+            "SELECT origin,vehicle_id,action,user_id,user_name,event_time,received_at, CASE WHEN"
+                + " action='IN' AND event_time>clock_timestamp()-((SELECT session_ttl_seconds FROM"
+                + " operational_policy WHERE id=1)*interval '1 second') THEN true ELSE false END AS"
+                + " eligible, CASE WHEN action='OUT' THEN 'Logged out' WHEN"
+                + " event_time<=clock_timestamp()-((SELECT session_ttl_seconds FROM"
+                + " operational_policy WHERE id=1)*interval '1 second') THEN 'Session expired' ELSE"
+                + " 'Logged in' END AS session_status FROM vehicle_session ORDER BY received_at"
+                + " DESC LIMIT 500"),
         "events",
         db.queryForList(
             "SELECT origin,vehicle_id,action,user_id,user_name,event_time,received_at,receipt_id"
@@ -176,7 +182,8 @@ public class SimulatorConsole {
           Boolean loggedIn =
               db.queryForObject(
                   "SELECT EXISTS(SELECT 1 FROM vehicle_session WHERE origin=? AND vehicle_id=? AND"
-                      + " action='IN')",
+                      + " action='IN' AND event_time>clock_timestamp()-((SELECT session_ttl_seconds"
+                      + " FROM operational_policy WHERE id=1)*interval '1 second'))",
                   Boolean.class,
                   mode,
                   v.vehicleId());

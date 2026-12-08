@@ -74,7 +74,7 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState,db
+          include: readinessState,db,solace
         liveness:
           include: livenessState
 logging:
@@ -102,6 +102,19 @@ fos:
     cluster-id: ${FOS_KAFKA_CLUSTER_ID:primary}
     yard-topic: fos.fms.vehicle-yard-event.v1
     operation-topic: fos.fms.vehicle-operation-status.v1
+  solace:
+    enabled: ${FOS_SOLACE_ENABLED:false}
+    host: ${FOS_SOLACE_HOST:tcps://localhost:55443}
+    vpn: ${FOS_SOLACE_VPN:default}
+    username: ${FOS_SOLACE_USER:}
+    password: ${FOS_SOLACE_PASSWORD:}
+    queue: ${FOS_SOLACE_QUEUE:fos.fms.events.v1}
+    broker-id: ${FOS_SOLACE_BROKER_ID:primary}
+    yard-topic: ${FOS_SOLACE_YARD_TOPIC:fos/fms/vehicle-yard-event/v1}
+    operation-topic: ${FOS_SOLACE_OPERATION_TOPIC:fos/fms/vehicle-operation-status/v1}
+    session-topic: ${FOS_SOLACE_SESSION_TOPIC:fos/fms/vehicle-login-logout/v1}
+    trust-store: ${FOS_SOLACE_TRUST_STORE:}
+    trust-store-password: ${FOS_SOLACE_TRUST_STORE_PASSWORD:}
   operations-log:
     payload-retention-days: ${FOS_LOG_PAYLOAD_RETENTION_DAYS:7}
   retention:

@@ -43,7 +43,7 @@ public class AdminSecurityConfiguration {
             f ->
                 f.loginPage("/admin/login")
                     .loginProcessingUrl("/admin/login")
-                    .defaultSuccessUrl("/admin", true)
+                    .defaultSuccessUrl("/admin/control-center", true)
                     .failureUrl("/admin/login?error"))
         .logout(l -> l.logoutUrl("/admin/logout").logoutSuccessUrl("/admin/login?logout"))
         .sessionManagement(s -> s.sessionFixation(f -> f.migrateSession()))

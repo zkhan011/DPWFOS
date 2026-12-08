@@ -67,12 +67,43 @@ public class DeliveryRepository {
     return Boolean.TRUE.equals(
         db.queryForObject(
             """
-SELECT EXISTS(SELECT 1 FROM vehicle_session WHERE origin=? AND vehicle_id=? AND action='IN')
+SELECT EXISTS(SELECT 1 FROM vehicle_session WHERE origin=? AND vehicle_id=? AND action='IN' AND event_time>clock_timestamp()-((SELECT session_ttl_seconds FROM operational_policy WHERE id=1)*interval '1 second'))
 AND EXISTS(SELECT 1 FROM module_control WHERE name='simulator' AND enabled)
 """,
             Boolean.class,
             w.simulatorMode(),
             w.vehicleId()));
+  }
+
+  public boolean expiredUnsentDispatch(Work w) {
+    if (w.type() != MessageType.VEHICLE_JOB) return false;
+    return Boolean.TRUE.equals(
+        db.queryForObject(
+            """
+SELECT i.payload->>'jobState'='DISPATCH'
+ AND i.received_at<clock_timestamp()-((SELECT job_wait_seconds FROM operational_policy WHERE id=1)*interval '1 second')
+ AND NOT EXISTS(SELECT 1 FROM delivery_attempt a WHERE a.delivery_id=? AND a.destination IS NOT NULL)
+FROM message_inbox i WHERE i.receipt_id=?
+""",
+            Boolean.class,
+            w.id(),
+            w.receipt()));
+  }
+
+  public boolean sessionReady(Work w) {
+    if (w.type() != MessageType.VEHICLE_JOB) return true;
+    if (w.simulatorMode() != null) return simulatorReady(w);
+    // Cancellation/finish/update commands must reach FMS even after logout.
+    return Boolean.TRUE.equals(
+        db.queryForObject(
+            """
+SELECT (i.payload->>'jobState')<>'DISPATCH' OR EXISTS(
+ SELECT 1 FROM vehicle_session v WHERE v.origin='REAL' AND v.vehicle_id=i.vehicle_id AND v.action='IN'
+ AND v.event_time>clock_timestamp()-((SELECT session_ttl_seconds FROM operational_policy WHERE id=1)*interval '1 second'))
+FROM message_inbox i WHERE i.receipt_id=?
+""",
+            Boolean.class,
+            w.receipt()));
   }
 
   public Optional<Work> claim(String target, UUID owner) {
@@ -89,12 +120,13 @@ AND EXISTS(SELECT 1 FROM module_control WHERE name='simulator' AND enabled)
               db.queryForList(
                   """
 SELECT d.delivery_id FROM delivery d WHERE d.target=? AND d.state IN ('PENDING','RETRY_WAIT','WAITING_SESSION') AND d.next_attempt_at<=clock_timestamp()
-AND (d.state<>'WAITING_SESSION' OR (
- EXISTS(SELECT 1 FROM simulator_dispatch sd JOIN message_inbox mi USING(receipt_id)
- JOIN vehicle_session vs ON vs.origin=sd.mode AND vs.vehicle_id=mi.vehicle_id
- WHERE sd.receipt_id=d.receipt_id AND vs.action='IN')
- AND EXISTS(SELECT 1 FROM module_control WHERE name='simulator' AND enabled)))
-AND NOT EXISTS(SELECT 1 FROM delivery h WHERE h.stream_key=d.stream_key AND h.sequence<d.sequence AND h.state<>'DELIVERED')
+AND (d.state<>'WAITING_SESSION' OR EXISTS(
+ SELECT 1 FROM message_inbox mi LEFT JOIN simulator_dispatch sd USING(receipt_id)
+ JOIN vehicle_session vs ON vs.origin=coalesce(sd.mode,'REAL') AND vs.vehicle_id=mi.vehicle_id
+ WHERE mi.receipt_id=d.receipt_id AND vs.action='IN'
+ AND vs.event_time>clock_timestamp()-((SELECT session_ttl_seconds FROM operational_policy WHERE id=1)*interval '1 second')
+ AND (sd.mode IS NULL OR EXISTS(SELECT 1 FROM module_control WHERE name='simulator' AND enabled))))
+AND NOT EXISTS(SELECT 1 FROM delivery h WHERE h.stream_key=d.stream_key AND h.sequence<d.sequence AND h.state NOT IN ('DELIVERED','CLOSED'))
 ORDER BY d.next_attempt_at,d.delivery_id FOR UPDATE OF d SKIP LOCKED LIMIT 1
 """,
                   target);
@@ -138,17 +170,25 @@ FROM delivery d JOIN message_inbox i USING(receipt_id) LEFT JOIN simulator_dispa
         tx.execute(
             s -> {
               String state = o.state();
-              if (state.equals("RETRY_WAIT") && w.attempt() >= p.maxAttempts()) state = "EXHAUSTED";
+              Integer cycleStart =
+                  db.queryForObject(
+                      "SELECT retry_cycle_start FROM delivery WHERE delivery_id=?",
+                      Integer.class,
+                      w.id());
+              if (state.equals("RETRY_WAIT") && w.attempt() - cycleStart >= p.maxAttempts())
+                state = "EXHAUSTED";
               int n =
                   db.update(
                       """
 UPDATE delivery SET state=?,last_outcome=?,next_attempt_at=clock_timestamp()+(? * interval '1 millisecond'),
+ retry_cycle_start=retry_cycle_start+CASE WHEN ?='WAITING_SESSION' THEN 1 ELSE 0 END,
  lease_owner=null,lease_until=null,completed_at=CASE WHEN ?='DELIVERED' THEN clock_timestamp() ELSE NULL END
 WHERE delivery_id=? AND state='IN_FLIGHT' AND lease_owner=? AND lease_generation=? AND lease_until>clock_timestamp()
 """,
                       state,
                       o.category(),
                       o.delay().toMillis(),
+                      state,
                       state,
                       w.id(),
                       w.owner(),

@@ -40,6 +40,7 @@ public class ContractValidator {
     if (bytes.length > p.maxBytes()) throw new FosException(413, "PAYLOAD_TOO_LARGE");
     try {
       JsonNode n = mapper.readTree(bytes);
+      validUnicode(n);
       String extra =
           switch (type) {
             case VEHICLE_JOB -> "seqNo jobId jobType jobAction jobState jobDetails vesselVisit";
@@ -120,6 +121,25 @@ public class ContractValidator {
       throw e;
     } catch (Exception e) {
       throw new FosException(400, "INVALID_CONTRACT");
+    }
+  }
+
+  private void validUnicode(JsonNode node) {
+    if (node == null) return;
+    if (node.isTextual()) checkUnicode(node.textValue());
+    else if (node.isObject()) {
+      node.fieldNames().forEachRemaining(this::checkUnicode);
+      node.forEach(this::validUnicode);
+    } else if (node.isArray()) node.forEach(this::validUnicode);
+  }
+
+  private void checkUnicode(String text) {
+    for (int i = 0; i < text.length(); i++) {
+      char c = text.charAt(i);
+      if (c == 0 || Character.isLowSurrogate(c)) bad();
+      if (Character.isHighSurrogate(c)) {
+        if (i + 1 >= text.length() || !Character.isLowSurrogate(text.charAt(++i))) bad();
+      }
     }
   }
 

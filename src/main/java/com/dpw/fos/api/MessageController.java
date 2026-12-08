@@ -43,6 +43,12 @@ public class MessageController {
     return inbound(MessageType.LOGIN_LOGOUT, req, auth);
   }
 
+  @PostMapping(value = "/inbound/fms/vehicle-yard-events", consumes = "application/json")
+  public ResponseEntity<Envelope> yardEvents(HttpServletRequest req, Authentication auth)
+      throws IOException {
+    return inbound(MessageType.YARD_EVENT, req, auth);
+  }
+
   private ResponseEntity<Envelope> inbound(
       MessageType type, HttpServletRequest req, Authentication auth) throws IOException {
     if (!type.source.equals(source(auth))) throw new FosException(403, "SOURCE_NOT_ALLOWED");

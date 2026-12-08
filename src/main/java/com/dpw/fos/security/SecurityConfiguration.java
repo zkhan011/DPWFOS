@@ -34,6 +34,8 @@ public class SecurityConfiguration {
                     .hasAuthority("SCOPE_fos.jobs.write")
                     .requestMatchers("/fos/api/v1/inbound/fms/vehicle-login-logout")
                     .hasAuthority("SCOPE_fos.sessions.write")
+                    .requestMatchers("/fos/api/v1/inbound/fms/vehicle-yard-events")
+                    .hasAuthority("SCOPE_fos.yard.write")
                     .requestMatchers("/fos/api/v1/operations/deliveries/*/replay")
                     .hasAuthority("SCOPE_fos.replay")
                     .requestMatchers("/fos/api/v1/operations/**")
@@ -71,7 +73,8 @@ public class SecurityConfiguration {
   UserDetailsService mockUsers(Environment env) {
     String pw = env.getProperty("fos.local-password", "");
     if (pw.length() < 16)
-      throw new IllegalStateException("Set FOS_LOCAL_PASSWORD to at least 16 characters for local API login");
+      throw new IllegalStateException(
+          "Set FOS_LOCAL_PASSWORD to at least 16 characters for local API login");
     var enc =
         org.springframework.security.crypto.factory.PasswordEncoderFactories
             .createDelegatingPasswordEncoder();
@@ -80,7 +83,7 @@ public class SecurityConfiguration {
         User.withUsername("tos-local").password(hash).authorities("SCOPE_fos.jobs.write").build(),
         User.withUsername("fms-local")
             .password(hash)
-            .authorities("SCOPE_fos.sessions.write")
+            .authorities("SCOPE_fos.sessions.write", "SCOPE_fos.yard.write")
             .build(),
         User.withUsername("support-local")
             .password(hash)

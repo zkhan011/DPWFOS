@@ -24,6 +24,14 @@ public class OperationsLogRetention {
   public void purge() {
     db.update(
         """
+UPDATE solace_message_log SET raw_bytes=NULL WHERE log_id IN (
+ SELECT k.log_id FROM solace_message_log k LEFT JOIN message_inbox i USING(receipt_id)
+ WHERE k.raw_bytes IS NOT NULL AND k.received_at<clock_timestamp()-(? * interval '1 day')
+ AND NOT coalesce(i.legal_hold,false) LIMIT 500)
+""",
+        days);
+    db.update(
+        """
 UPDATE kafka_message_log SET raw_bytes=NULL WHERE log_id IN (
  SELECT k.log_id FROM kafka_message_log k LEFT JOIN message_inbox i USING(receipt_id)
  WHERE k.raw_bytes IS NOT NULL AND k.received_at<clock_timestamp()-(? * interval '1 day')
