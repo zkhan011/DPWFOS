@@ -176,6 +176,83 @@ class SolaceBrokerIT {
                 assertEquals(
                     4, db.queryForObject("SELECT count(*) FROM solace_message_log", Integer.class));
               });
+      // Exercise all dedicated bindings and their actual persisted queue/source/target metadata.
+      var statusQueues = new StatusQueueProperties(true, false, "status-v", "status-o", "status-c");
+      for (String queue : statusQueues.bindings().keySet()) {
+        semp(
+            "POST",
+            "/queues",
+            "{\"queueName\":\""
+                + queue
+                + "\",\"accessType\":\"exclusive\",\"permission\":\"consume\",\"ingressEnabled\":true,\"egressEnabled\":true}");
+        semp(
+            "POST",
+            "/queues/" + queue + "/subscriptions",
+            "{\"subscriptionTopic\":\"pub/" + queue + "\"}");
+      }
+      var statuses = new SolaceConsumer(p, ingress, fos, env, statusQueues);
+      try {
+        statuses.start();
+        await().atMost(Duration.ofSeconds(30)).until(() -> statuses.getState().equals("CONNECTED"));
+        var names =
+            Map.of(
+                "status-v",
+                "vehicle-status",
+                "status-o",
+                "vehicle-operation-status",
+                "status-c",
+                "crane-operation-status");
+        var mapper = new ObjectMapper();
+        for (var entry : names.entrySet()) {
+          var node =
+              (com.fasterxml.jackson.databind.node.ObjectNode)
+                  mapper.readTree(
+                      Files.readString(
+                          Path.of("contracts/examples/" + entry.getValue() + ".json")));
+          node.put("msgId", entry.getKey());
+          node.put("eventTimestamp", java.time.OffsetDateTime.now().toString());
+          if (entry.getKey().equals("status-c")) {
+            node.remove("vehicleId");
+            node.putNull("craneId");
+          }
+          var body = mapper.writeValueAsBytes(node);
+          mqtt.publish("pub/" + entry.getKey(), body, 1, false);
+          mqtt.publish("pub/" + entry.getKey(), body, 1, false);
+        }
+        await()
+            .atMost(Duration.ofSeconds(30))
+            .untilAsserted(
+                () -> {
+                  assertEquals(
+                      3,
+                      db.queryForObject(
+                          "SELECT count(*) FROM message_inbox WHERE msg_id IN"
+                              + " ('status-v','status-o','status-c')",
+                          Integer.class));
+                  assertEquals(
+                      6,
+                      db.queryForObject(
+                          "SELECT count(*) FROM solace_message_log WHERE queue_name IN"
+                              + " ('status-v','status-o','status-c')",
+                          Integer.class));
+                });
+        for (var entry : statusQueues.bindings().entrySet()) {
+          var row =
+              db.queryForMap(
+                  "SELECT"
+                      + " i.source,i.message_type,i.vehicle_id,d.target,i.transport_metadata->>'queue'"
+                      + " queue FROM message_inbox i JOIN delivery d USING(receipt_id) WHERE"
+                      + " msg_id=?",
+                  entry.getKey());
+          assertEquals(entry.getValue().source, row.get("source"));
+          assertEquals(entry.getValue().target, row.get("target"));
+          assertEquals(entry.getValue().name(), row.get("message_type"));
+          assertEquals(entry.getKey(), row.get("queue"));
+          if (entry.getKey().equals("status-c")) assertNull(row.get("vehicle_id"));
+        }
+      } finally {
+        statuses.close();
+      }
     } finally {
       consumer.close();
       if (mqtt.isConnected()) mqtt.disconnect();

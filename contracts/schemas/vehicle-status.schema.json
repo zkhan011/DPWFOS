@@ -1,0 +1,99 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "msgId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "eventTimestamp": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "format": "date-time"
+    },
+    "vehicleId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "longitude": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "latitude": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "angle": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 360
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "currentPos": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "\\S"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "restElectric": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "speed": {
+      "type": "number",
+      "minimum": 0
+    },
+    "truckMode": {
+      "type": "integer",
+      "enum": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    }
+  },
+  "required": [
+    "msgId",
+    "eventTimestamp",
+    "vehicleId",
+    "restElectric",
+    "speed",
+    "truckMode"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

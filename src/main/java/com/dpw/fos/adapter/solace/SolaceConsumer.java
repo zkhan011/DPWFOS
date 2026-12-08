@@ -1,6 +1,7 @@
 package com.dpw.fos.adapter.solace;
 
 import com.dpw.fos.config.FosProperties;
+import com.dpw.fos.domain.MessageType;
 import com.solacesystems.jcsmp.*;
 import jakarta.annotation.*;
 import java.nio.charset.StandardCharsets;
@@ -9,15 +10,18 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 @Component
-@EnableConfigurationProperties(SolaceProperties.class)
+@EnableConfigurationProperties({SolaceProperties.class, StatusQueueProperties.class})
 public class SolaceConsumer {
   private static final Logger log = LoggerFactory.getLogger(SolaceConsumer.class);
   private volatile String phase = "IDLE";
+  private List<SolaceConsumer> connections;
+  private MessageType bindingType;
   private final SolaceProperties p;
   private final SolaceIngress ingress;
   private final FosProperties fos;
@@ -43,9 +47,56 @@ public class SolaceConsumer {
     p.validate(fos.production(), Arrays.asList(env.getActiveProfiles()).contains("local"));
   }
 
+  @Autowired
+  public SolaceConsumer(
+      SolaceProperties p,
+      SolaceIngress ingress,
+      FosProperties fos,
+      Environment env,
+      StatusQueueProperties queues) {
+    this(p, ingress, fos, env);
+    if (!p.enabled()) return;
+    connections = new ArrayList<>();
+    var bindings = queues.bindings();
+    if (queues.legacyEnabled() && bindings.containsKey(p.queue()))
+      throw new IllegalStateException("Legacy and status queue names must be distinct");
+    bindings.forEach(
+        (queue, type) -> {
+          var configured =
+              new SolaceProperties(
+                  p.enabled(),
+                  p.host(),
+                  p.vpn(),
+                  p.username(),
+                  p.password(),
+                  queue,
+                  p.brokerId(),
+                  p.yardTopic(),
+                  p.operationTopic(),
+                  p.sessionTopic(),
+                  p.trustStore(),
+                  p.trustStorePassword());
+          var child = new SolaceConsumer(configured, ingress, fos, env);
+          child.bindingType = type;
+          connections.add(child);
+        });
+    if (queues.legacyEnabled()) connections.add(new SolaceConsumer(p, ingress, fos, env));
+    if (connections.isEmpty())
+      throw new IllegalStateException("Enable at least one Solace queue group");
+  }
+
+  public List<SolaceConsumer> getConnections() {
+    return connections == null ? List.of(this) : List.copyOf(connections);
+  }
+
+  public String getContract() {
+    return bindingType == null ? "Legacy topic routing" : bindingType.name();
+  }
+
   @PostConstruct
   public void start() {
-    if (p.enabled()) worker.execute(() -> runGuarded(this::run));
+    if (connections != null) connections.forEach(SolaceConsumer::start);
+    else if (p.enabled()) worker.execute(() -> runGuarded(this::run));
   }
 
   // LinkageError is not an Exception. ExecutorService.submit used to hide it in an unread Future.
@@ -62,7 +113,7 @@ public class SolaceConsumer {
   }
 
   public String getPhase() {
-    return phase;
+    return connections == null ? phase : "MULTIPLE_QUEUES";
   }
 
   private void run() {
@@ -148,8 +199,17 @@ public class SolaceConsumer {
     if (raw.length > fos.maxBytes()) failure = "PAYLOAD_TOO_LARGE";
     String topic = message.getDestination() == null ? "" : message.getDestination().getName();
     String result =
-        ingress.accept(
-            topic, message.getApplicationMessageId(), message.getRedelivered(), raw, failure);
+        bindingType == null
+            ? ingress.accept(
+                topic, message.getApplicationMessageId(), message.getRedelivered(), raw, failure)
+            : ingress.acceptBound(
+                p.queue(),
+                bindingType,
+                topic,
+                message.getApplicationMessageId(),
+                message.getRedelivered(),
+                raw,
+                failure);
     message.ackMessage(); // Only after the inbox/quarantine and log transaction commits.
     if ("ACCEPTED".equals(result)) accepted++;
     else quarantined++;
@@ -174,6 +234,7 @@ public class SolaceConsumer {
 
   @PreDestroy
   public void close() {
+    if (connections != null) connections.forEach(SolaceConsumer::close);
     stopping = true;
     disconnect();
     worker.shutdownNow();
@@ -185,23 +246,42 @@ public class SolaceConsumer {
   }
 
   public String getState() {
-    return state;
+    if (connections == null) return state;
+    if (connections.stream().anyMatch(c -> c.getState().equals("FAILED"))) return "FAILED";
+    if (connections.stream().allMatch(c -> c.getState().equals("CONNECTED"))) return "CONNECTED";
+    if (connections.stream().anyMatch(c -> c.getState().equals("CONNECTED"))) return "DEGRADED";
+    return connections.getFirst().getState();
   }
 
   public String getError() {
-    return error;
+    return connections == null
+        ? error
+        : connections.stream()
+            .filter(c -> !c.getError().isBlank())
+            .map(c -> c.getQueue() + ": " + c.getError())
+            .collect(java.util.stream.Collectors.joining("; "));
   }
 
   public Instant getLastMessage() {
-    return lastMessage;
+    return connections == null
+        ? lastMessage
+        : connections.stream()
+            .map(SolaceConsumer::getLastMessage)
+            .filter(Objects::nonNull)
+            .max(Comparator.naturalOrder())
+            .orElse(null);
   }
 
   public long getAccepted() {
-    return accepted;
+    return connections == null
+        ? accepted
+        : connections.stream().mapToLong(SolaceConsumer::getAccepted).sum();
   }
 
   public long getQuarantined() {
-    return quarantined;
+    return connections == null
+        ? quarantined
+        : connections.stream().mapToLong(SolaceConsumer::getQuarantined).sum();
   }
 
   public boolean isEnabled() {
@@ -209,7 +289,11 @@ public class SolaceConsumer {
   }
 
   public String getQueue() {
-    return p.queue();
+    return connections == null
+        ? p.queue()
+        : connections.stream()
+            .map(SolaceConsumer::getQueue)
+            .collect(java.util.stream.Collectors.joining(", "));
   }
 
   public String getBrokerId() {

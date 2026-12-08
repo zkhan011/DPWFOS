@@ -110,6 +110,12 @@ fos:
     password: ${FOS_SOLACE_PASSWORD:}
     queue: ${FOS_SOLACE_QUEUE:fos.fms.events.v1}
     broker-id: ${FOS_SOLACE_BROKER_ID:primary}
+    status-queues:
+      enabled: ${FOS_SOLACE_STATUS_QUEUES_ENABLED:true}
+      legacy-enabled: ${FOS_SOLACE_LEGACY_ENABLED:false}
+      vehicle: ${FOS_SOLACE_VEHICLE_STATUS_QUEUE:jebel_ali-v1-fms-vehicle_status}
+      operation: ${FOS_SOLACE_VEHICLE_OPERATION_QUEUE:jebel_ali-v1-fms-vehicle_operation_status}
+      crane: ${FOS_SOLACE_CRANE_OPERATION_QUEUE:jebel_ali-v1-ecs-crane_operation_status}
     yard-topic: ${FOS_SOLACE_YARD_TOPIC:fos/fms/vehicle-yard-event/v1}
     operation-topic: ${FOS_SOLACE_OPERATION_TOPIC:fos/fms/vehicle-operation-status/v1}
     session-topic: ${FOS_SOLACE_SESSION_TOPIC:fos/fms/vehicle-login-logout/v1}

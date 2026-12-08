@@ -1,0 +1,277 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "msgId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "eventTimestamp": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "format": "date-time"
+    },
+    "area": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "YARD"
+            },
+            "toPosition": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "blockId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "bay": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "laneNo": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "required": [
+                "blockId",
+                "bay",
+                "laneNo"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "toPosition"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "QC"
+            },
+            "toPosition": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "QCId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "laneNo": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "required": [
+                "QCId",
+                "laneNo"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "toPosition"
+          ]
+        }
+      ]
+    },
+    "craneId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "vehicleId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "\\S"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "gantryGPos": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647
+    },
+    "trolleyPos": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647
+    },
+    "hoistPos": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647
+    },
+    "gantryMoveStatus": {
+      "type": "integer",
+      "enum": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "spreader": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "SpreaderSize": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "enum": [
+                      0,
+                      20,
+                      40,
+                      45,
+                      220
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "landedSignal": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "enum": [
+                      0,
+                      1
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "twistLockStatus": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "enum": [
+                      0,
+                      1,
+                      2
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "vehicleId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "\\S"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": []
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "lane": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "laneId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              },
+              "cpsStatus": {
+                "type": "integer",
+                "enum": [
+                  0,
+                  1
+                ]
+              },
+              "CmdType": {
+                "type": "integer",
+                "enum": [
+                  0,
+                  1,
+                  2,
+                  3
+                ]
+              },
+              "offset": {
+                "type": "integer",
+                "minimum": -2147483648,
+                "maximum": 2147483647
+              }
+            },
+            "required": [
+              "laneId",
+              "cpsStatus",
+              "CmdType",
+              "offset"
+            ]
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "msgId",
+    "eventTimestamp",
+    "area",
+    "gantryGPos",
+    "trolleyPos",
+    "hoistPos",
+    "gantryMoveStatus"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

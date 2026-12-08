@@ -67,7 +67,7 @@ VALUES(?,?,?,?,?,?,?,?,?::jsonb,?,?::jsonb,'development-v1') ON CONFLICT(source,
             return get((UUID) existing.get("receipt_id"));
           }
           if (type == MessageType.LOGIN_LOGOUT) recordSession(id, v, origin);
-          String stream = type.source + ":" + type.name() + ":" + v.vehicleId();
+          String stream = type.source + ":" + type.name() + ":" + v.orderingKey();
           db.update(
               "INSERT INTO ordering_stream(stream_key) VALUES(?) ON CONFLICT DO NOTHING", stream);
           Long seq =
@@ -202,7 +202,7 @@ ORDER BY i.received_at DESC,i.receipt_id LIMIT ? OFFSET ?
           // reconciliation, never blind replay.
           if (!Set.of("BUSINESS_REJECTED", "EXHAUSTED").contains(row.get("state"))
               || row.get("raw_payload") == null
-              || "OPERATION_STATUS".equals(row.get("message_type")))
+              || MessageType.valueOf((String) row.get("message_type")).realtimeStatus())
             throw new FosException(409, "REPLAY_REQUIRES_RECONCILIATION");
           db.update(
               "INSERT INTO replay_request(actor,request_token,receipt_id,reason) VALUES(?,?,?,?)",

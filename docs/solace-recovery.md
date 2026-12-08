@@ -1,5 +1,9 @@
 # Solace events, session freshness and delivery recovery
 
+## Dedicated status queues
+
+The default enabled Solace configuration now binds the three dedicated status queues. See [status queue setup and contracts](solace-status-queues.md) for VehicleStatus, VehicleOperationStatus and CraneOperationStatus. All flows are FMS → FOS → TOS or TOS → FOS → FMS. The shared topic-routed consumer below is optional legacy behavior and requires `FOS_SOLACE_LEGACY_ENABLED=true`.
+
 ## Event path
 
 FMS publishes JSON events to Solace. FOS is a consumer: it binds to a **pre-provisioned durable queue** using the Solace Java JCSMP API over SMF, stores each accepted event in the existing inbox/delivery pipeline, and forwards it to the configured TOS HTTP endpoint. FOS is not a Solace event publisher. Kafka remains supported independently.

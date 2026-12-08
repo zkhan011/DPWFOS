@@ -79,3 +79,5 @@ FOS can now consume FMS events from a durable Solace queue (including events pub
 ## Direct REST yard-event ingress
 
 FMS can now POST yard events to `/fos/api/v1/inbound/fms/vehicle-yard-events`, using the existing durable delivery and message history. Activate `local,rest` for local testing without Kafka/Solace consumers or the built-in simulator. See [authentication, payload, receipt tracking and retry guidance](docs/rest-yard-events.md).
+
+See [dedicated Solace status queue setup](docs/solace-status-queues.md) for the three Jebel Ali queues, payload contracts, receiver routes and upgrade instructions.

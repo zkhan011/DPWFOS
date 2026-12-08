@@ -1,0 +1,12 @@
+{
+  "msgId": "STATUS-20261208-000001",
+  "eventTimestamp": "2026-12-08T10:00:00.000+04:00",
+  "vehicleId": "T501",
+  "longitude": 121.487512,
+  "latitude": 31.231856,
+  "angle": 90.5,
+  "currentPos": "QC01",
+  "restElectric": 85.5,
+  "speed": 2.3,
+  "truckMode": 1
+}
