@@ -38,6 +38,13 @@ class SolaceBrokerIT {
           .withEnv("username_admin_password", "admin-test-only")
           .withEnv("system_scaling_maxconnectioncount", "100")
           .withSharedMemorySize(1024L * 1024 * 1024)
+          .withCreateContainerCmdModifier(
+              cmd ->
+                  cmd.getHostConfig()
+                      .withUlimits(
+                          java.util.List.of(
+                              new com.github.dockerjava.api.model.Ulimit(
+                                  "nofile", 524288L, 524288L))))
           .withExposedPorts(8080, 55555, 1883)
           .waitingFor(
               Wait.forHttp("/SEMP/v2/config/msgVpns/default")

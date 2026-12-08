@@ -1,0 +1,9 @@
+# Local usage: SPRING_PROFILES_ACTIVE=local,rest (rest must come last).
+# Production: add rest to the approved production profiles; authentication/TLS stay unchanged.
+fos:
+  kafka:
+    enabled: false
+  solace:
+    enabled: false
+  simulator:
+    available: false

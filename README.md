@@ -75,3 +75,7 @@ The JSP console now includes **Endpoint settings**, **Message history**, and **K
 ## Solace and operational recovery
 
 FOS can now consume FMS events from a durable Solace queue (including events published by FMS over MQTT). Solace and Kafka can be configured independently. The new **Control center** shows delivery blockers, session freshness and connection state, with audited recovery actions in each message. Missing logouts no longer leave vehicles eligible indefinitely; normal dispatches wait for a fresh login. See [Solace setup, recovery policy and edge-case behavior](docs/solace-recovery.md). Apply migration **V5** before upgrading and review the default 12-hour login / 24-hour unsent-job limits.
+
+## Direct REST yard-event ingress
+
+FMS can now POST yard events to `/fos/api/v1/inbound/fms/vehicle-yard-events`, using the existing durable delivery and message history. Activate `local,rest` for local testing without Kafka/Solace consumers or the built-in simulator. See [authentication, payload, receipt tracking and retry guidance](docs/rest-yard-events.md).
