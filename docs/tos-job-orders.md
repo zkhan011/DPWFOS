@@ -1,0 +1,85 @@
+# TOS job orders
+
+FOS reads Recap for logged-in vehicles. The same inbox stores mapped jobs, simulator commands and canonical API requests. Delivery workers post the original UTF-8 JSON to FMS and record each attempt. Existing FMS session, REST yard-event and Solace status ingress still lead back through FOS. The latest VehicleStatus projection updates in the inbox transaction.
+
+## Upgrade and rollback
+
+1. Back up PostgreSQL. Pause new simulator work and drain in-flight requests before deploying. Apply Flyway through V7 once using the migration role. Local startup uses Flyway. For managed environments use the existing FOS_MIGRATE, FOS_MIGRATION_USER and FOS_MIGRATION_PASSWORD settings. Give the runtime role DML access to the new tables. V7 seeds real positions from retained inbox events. Fresh status may still be required.
+2. Deploy the Java 21 WAR. The Recap adapter, scheduler and automatic dispatch start disabled. Set the complete vehicle-job route in **Endpoint settings**, including the path `/api/v1/vehicle_job`. Confirm receiver deduplication only after agreement. Deploy independent TOS and FMS credentials. Production requires approved hosts and verified HTTPS.
+3. Supply the confirmed mapping configuration below. Set `fos.tos.enabled=true` and review **TOS job orders → Preview TOS Jobs**. Preview reads the source and maps against existing assignments without accepting messages, writing holds, advancing the checkpoint or changing the lease. Generated preview IDs and timestamps are provisional. Manual actions are audited.
+4. After approval, set `fos.tos.dispatch-enabled=true`. Use **Poll Now** for one fenced cycle. Check the actual receipt and response before turning on scheduled polling. The interval is stored in PostgreSQL, initially 15 seconds, adjustable from 1 to 86400. Disabling the adapter blocks new real cycles. Disabling scheduling leaves Poll Now available. An acquired cycle may finish. Committed deliveries remain under worker control.
+5. For rollback disable polling and simulation, reconcile attempts and pause workers before reverting the application. Retain the additive V7 data. Earlier workers lack the new first-send position guard. Drain or isolate affected jobs before running them.
+
+## Kafka-free simulator
+
+Use a disposable local database and set FOS_DB_URL, FOS_DB_USER, FOS_DB_PASSWORD and a local FOS_LOCAL_PASSWORD of at least 16 characters. Build and run from the repository root.
+
+```sh
+./mvnw clean package
+java -jar target/fos-integration-0.2.0.war --spring.profiles.active=local,tos-demo
+```
+
+Open `/admin`, enable the simulator with a reason and select Simulated FMS. Simulate login for SIM-TRUCK-01, then VehicleStatus with currentPos QC01. Load the raw scenario, preview and send. The demo profile supplies synthetic rules only and blocks real FMS selection and real polling. The raw sample uses [a Recap envelope](../contracts/examples/tos-recap.json). See the [source schema](../contracts/schemas/tos-recap.schema.json), [mapped output](../contracts/examples/tos-vehicle-job.json) and [canonical contract](../contracts/schemas/vehicle-job.schema.json).
+
+For canonical tests choose a pickup or delivery scenario, edit the JSON, optionally select a pair or suspended priority, validate and send. Update, cancel and finish preserve the draft jobId and create fresh command IDs. Clone starts a new assignment. The mock selector applies to new mock submissions. A browser retry with the same submission token returns the stored result. Use a fresh vehicle for independent failure tests because unresolved earlier commands block that vehicle's stream. Disabling the simulator pauses queued simulator deliveries and stops its loopback server. In-flight HTTP calls may finish or need reconciliation.
+
+For simulated TOS with real FMS use the local profile with `fos.kafka.enabled=false`, approved real location mappings, FOS_SIMULATOR_FMS_HOSTS and FOS_SIMULATOR_FMS_TOKEN. Set the complete real URL on the simulator page. The saved URL, revision and mode are checked on submission. A real dispatch requires a recent real IN session and matching real position in each fromPosition. Use the real FMS login API and approved VehicleStatus queue. Simulated state cannot satisfy either check. Keep the existing four baseline simulator routes on loopback. Production excludes simulator routes.
+
+## Recap settings
+
+Use external Spring configuration under `fos.tos`. The local endpoint defaults to the supplied SIT Listing address. Add its hostname to FOS_ALLOWED_HOSTS only on authorised networks. The default local allowlist includes only loopback. Use FOS_TOS_ENDPOINT for overrides. Keep tokens outside configuration committed to Git.
+
+| Property | Default or requirement |
+|---|---|
+| enabled, dispatch-enabled | false, false |
+| endpoint, bearer-token | External URL and optional separate bearer token. Blank token sends no Authorization header. |
+| initial-delay-ms, connect-seconds, response-seconds | 10000, 5, 10 |
+| batch-size, max-uri, max-bytes | 40 vehicles, 8192 encoded characters, 2097152 bytes per response |
+| concurrency, lease-seconds, max-backoff-seconds | 1 parallel batch request, 120 second cycle lease, 300 second backoff cap |
+| page-parameter, pages-pointer, max-pages | Confirm a one-based page query name and JSON Pointer to total pages, for example /totalPages. Maximum 100 pages. Alternatively set unpaged-confirmed only after verifying the service returns all rows. |
+| assignment-field | Confirm a globally unique assignment/cycle field shared by all members of the lift. A new logical assignment needs a new key. |
+| revision-field | Offset timestamp shared by the group, increasing on each business change. Use PostgreSQL microsecond precision. |
+| priority-field | Confirm a source priority. Numeric strings retain leading zeros. 0 means known empty, 1 highest, 100 and above suspended. The existing identifier length limit applies. |
+| version, fresh-seconds | Rule version 1, status age limit 30 seconds. Increment version when changing mappings. |
+| locations | Map exact currentPos values to JSON strings encoding complete canonical positions. GPS alone cannot identify a business lane. |
+| destinations, yard-grammar | Map TYPE-status to an approved field. Use a full-match pattern with named block and bay groups. Explicitly constrain row and tier. |
+| vehicle-positions, twin-flags, pools, cone-plan | Approved raw position to F/A/M/0, lift code to T/Y/N, quay crane to pool, and required business default. Use the key missing only for an approved missing-position rule. |
+| recognised-stages | Approved TYPE-status for non-dispatch stages and TYPE-status-job_step for any supplied job_step. |
+| operational-updates | Optional approved changes to seqNo, vesselVisit or jobDetails. Changing vehicle, job type or container membership requires review. |
+| active-crane-statuses, cancellation-statuses, cancellation-approved, completion-statuses | Explicit crane status evidence. Cancellation approval defaults to false. Completion values require business confirmation. |
+
+Use [application-tos-demo.yml](../src/main/resources/application-tos-demo.yml) for the configuration shape. Its example assignment_id, source_revision, priority, DSCH-8, location and lift values belong to the fixture. The real Listing contract still needs confirmation of assignment, revision and priority columns. Configured additional columns are requested alongside the supplied list. RIDS and RILD remain held.
+
+## Mapping decisions
+
+| Source evidence | Action and next destination |
+|---|---|
+| LOAD status 2 | LOAD, dispatch pickup. Configure current_container_position for a confirmed yard pickup. |
+| DSCH status 7 | LOAD, dispatch pickup. Configure quay_crane for a confirmed QC pickup. |
+| YARD status 2 | LOAD, dispatch pickup. Configure the approved source yard field. |
+| Confirmed later LOAD stage | UNLOAD, track INPROGRESS. A delivery can point to quay_crane. |
+| Confirmed later DSCH or YARD stage | UNLOAD, track INPROGRESS. A delivery can use planned_yard_position. |
+| Facility address | mi_facility_in_name or mi_facility_out_name is usable only when selected by stage and matched by the configured yard grammar. |
+| Confirmed cancellation or completion evidence | CANCEL or FINISH for an existing dispatched job. Unapproved cancellation candidates go to review. |
+| Absent row, timeout, partial snapshot or unknown status | No terminal command. Investigate held rows and retrieval failures. |
+
+The dispatch predicate uses status 2 for LOAD/YARD and 7 for DSCH. A configured destination decides the actual next stop. The synthetic DSCH fixture deliberately exercises planned yard parsing. Tractor lane comes from tractor_operation_lane. The trailing letter in 75C86K.3 is never used as the lane. POW comes from the configured pool lookup. The vehicle's current position is excluded from assignment change detection. A moving vehicle alone cannot trigger UPDATE.
+
+IDs are copied as strings. Weight conversion uses exact decimal tonnes × 1000. Null stays null. Fractional kilograms, negative values and integer overflow cause holds. Grouping requires the configured assignment key, matching vehicle, revision, type, action, visit, priority and lift type. N requires one container. T and Y require two distinct containers. The wire middle code is M. A C alias needs explicit approval. The two status aliases must agree. The application never creates a blank job for an empty list.
+
+## Operator recovery
+
+Each poll claims a PostgreSQL owner UUID. Set the lease above the worst-case duration of retrieval and mapping. After lease expiry a new instance can take over. The old owner's writes roll back if the final ownership check fails. A failed batch or page invalidates the retrieval. HTTP failures back off to the configured cap, including Retry-After on 429. The next due time starts after completion. No valid vehicle IDs means zero HTTP requests.
+
+Review held source rows, correct the mapping or source, preview again and poll. Historical holds remain visible. Review payload and response retention for the new source and submission tables before deployment. A stale or mismatched position blocks the first real dispatch until a matching fresh observation or expiry. Retries reuse the exact saved bytes. The receiver must return a matching string msgId and string code. Code 0 indicates command acceptance. 1001 indicates business rejection. HTTP 202 and uncertain outcomes require receiver evidence. Open the receipt under **Message history** and record a reason for audited recovery. Never use FINISH to resolve a transport timeout.
+
+Canonical API check against an authorised local receiver with a real login, using the existing local user and password prompt:
+
+```sh
+curl -i -u tos-local -H 'Content-Type: application/json' \
+  --data-binary @contracts/examples/vehicle-job.json \
+  http://127.0.0.1:8080/fos/api/v1/inbound/tos/vehicle-jobs
+curl -u tos-local "http://127.0.0.1:8080/fos/api/v1/messages/$RECEIPT_ID"
+```
+
+For PostgreSQL tests use a disposable database with FOS_TEST_JDBC_URL, FOS_TEST_DB_USER and FOS_TEST_DB_PASSWORD or Docker. Run `./mvnw -Dtest='*Test,SimulatorConsoleIT,JobFlowIT' package`. The full broker suite uses `./mvnw -Pdocker-it verify`.

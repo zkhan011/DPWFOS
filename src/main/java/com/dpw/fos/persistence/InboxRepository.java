@@ -66,6 +66,7 @@ VALUES(?,?,?,?,?,?,?,?,?::jsonb,?,?::jsonb,'development-v1') ON CONFLICT(source,
               throw new FosException(409, "IDENTITY_CONFLICT");
             return get((UUID) existing.get("receipt_id"));
           }
+          if (type == MessageType.VEHICLE_STATUS) recordPosition(db, origin, v);
           if (type == MessageType.LOGIN_LOGOUT) recordSession(id, v, origin);
           String stream = type.source + ":" + type.name() + ":" + v.orderingKey();
           db.update(
@@ -86,6 +87,22 @@ VALUES(?,?,?,?,?,?,?,?,?::jsonb,?,?::jsonb,'development-v1') ON CONFLICT(source,
               seq);
           return get(id);
         });
+  }
+
+  public static void recordPosition(JdbcTemplate db, String origin, Validated v) {
+    db.update(
+        """
+        INSERT INTO tos_vehicle_position(origin,vehicle_id,event_time,current_pos) VALUES(?,?,?,?)
+        ON CONFLICT(origin,vehicle_id) DO UPDATE SET event_time=excluded.event_time,
+        current_pos=CASE WHEN excluded.event_time=tos_vehicle_position.event_time
+          AND excluded.current_pos IS DISTINCT FROM tos_vehicle_position.current_pos THEN NULL
+          ELSE excluded.current_pos END
+        WHERE excluded.event_time>=tos_vehicle_position.event_time
+        """,
+        origin,
+        v.vehicleId(),
+        v.time(),
+        v.json().path("currentPos").textValue());
   }
 
   private void recordSession(UUID id, Validated v, String origin) {

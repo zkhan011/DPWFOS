@@ -72,6 +72,14 @@ public class DeliveryWorkers {
                   o = Outcome.of("WAITING_SESSION", "SIMULATOR_DISABLED_OR_VEHICLE_LOGGED_OUT");
                 else if (!repo.sessionReady(w))
                   o = Outcome.of("WAITING_SESSION", "FRESH_VEHICLE_LOGIN_REQUIRED");
+                else if (!repo.positionReady(w))
+                  o =
+                      new Outcome(
+                          "WAITING_SESSION",
+                          "FRESH_MATCHING_POSITION_REQUIRED",
+                          null,
+                          null,
+                          Duration.ofSeconds(5));
                 else if (w.type().realtimeStatus()
                     && w.sourceTime().isBefore(Instant.now().minus(p.maxOperationAge())))
                   o = Outcome.of("EXPIRED", "STALE_STATUS");

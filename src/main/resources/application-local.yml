@@ -15,6 +15,8 @@ spring:
     user: ${FOS_MIGRATION_USER:${FOS_DB_USER:fos}}
     password: ${FOS_MIGRATION_PASSWORD:${FOS_DB_PASSWORD:${FOS_LOCAL_DB_PASSWORD:}}}
 fos:
+  tos:
+    endpoint: ${FOS_TOS_ENDPOINT:http://172.20.14.63:8081/rest/recap/Listing}
   production: false
   dev-auth: true
   local-password: ${FOS_LOCAL_PASSWORD:}

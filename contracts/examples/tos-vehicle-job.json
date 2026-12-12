@@ -1,0 +1,39 @@
+{
+  "msgId": "SIM-example-1",
+  "eventTimestamp": "2026-10-22T14:05:25.123+04:00",
+  "vehicleId": "SIM-TRUCK-01",
+  "seqNo": "1",
+  "jobId": "47705330-cb18-4129-8df0-1a0dc20713ff",
+  "jobType": "DSCH",
+  "jobAction": "LOAD",
+  "jobState": "DISPATCH",
+  "jobDetails": [
+    {
+      "container": {
+        "cntrNo": "ESDU4414459",
+        "cntrIso": "45G1",
+        "vehiclePos": "M",
+        "weight": 29000
+      },
+      "fromPosition": {
+        "type": "QC",
+        "cranePosition": {
+          "QCId": "QC01",
+          "laneNo": "01"
+        }
+      },
+      "toPosition": {
+        "type": "YARD",
+        "yardPosition": {
+          "blockId": "75C",
+          "bay": "86",
+          "laneNo": "01"
+        }
+      },
+      "conePlan": "TEST",
+      "pow": "POOL01",
+      "twinFlag": "N"
+    }
+  ],
+  "vesselVisit": "SIM-VISIT"
+}

@@ -84,7 +84,12 @@ public class ContractValidator {
         nullable(n, "vehicleId");
         vehicle = n.hasNonNull("vehicleId") ? str(n, "vehicleId") : null;
       } else vehicle = str(n, "vehicleId");
-      OffsetDateTime time = OffsetDateTime.parse(ts);
+      OffsetDateTime time;
+      try {
+        time = OffsetDateTime.parse(ts);
+      } catch (java.time.format.DateTimeParseException ex) {
+        throw new InvalidJob("eventTimestamp");
+      }
       if (time.toInstant().isAfter(Instant.now().plus(p.maxFutureSkew()))) bad();
       switch (type) {
         case LOGIN_LOGOUT -> {
@@ -92,33 +97,7 @@ public class ContractValidator {
           str(n, "userId");
           text(n.get("userName"), p.maxOperatorName());
         }
-        case VEHICLE_JOB -> {
-          if (!str(n, "seqNo").matches("[0-9]+")) bad();
-          str(n, "jobId");
-          en(n, "jobType", "LOAD DSCH YARD");
-          en(n, "jobAction", "LOAD UNLOAD");
-          en(n, "jobState", "DISPATCH CANCEL FINISH UPDATE");
-          nullable(n, "vesselVisit");
-          JsonNode details = n.get("jobDetails");
-          if (details == null || !details.isArray() || details.isEmpty()) bad();
-          for (JsonNode d : details) {
-            object(d, "container fromPosition toPosition conePlan pow twinFlag");
-            JsonNode c = d.get("container");
-            object(c, "cntrNo cntrIso vehiclePos weight");
-            str(c, "cntrNo");
-            str(c, "cntrIso");
-            en(c, "vehiclePos", "F A M 0");
-            JsonNode w = c.get("weight");
-            if (w != null
-                && !w.isNull()
-                && (!w.isIntegralNumber() || !w.canConvertToInt() || w.intValue() < 0)) bad();
-            position(d.get("fromPosition"));
-            position(d.get("toPosition"));
-            str(d, "conePlan");
-            str(d, "pow");
-            en(d, "twinFlag", "T Y N");
-          }
-        }
+        case VEHICLE_JOB -> job(n);
         case YARD_EVENT -> {
           str(n, "jobId");
           en(n, "eventType", "TZ TP EXIT");
@@ -187,6 +166,80 @@ public class ContractValidator {
       throw e;
     } catch (Exception e) {
       throw new FosException(400, "INVALID_CONTRACT");
+    }
+  }
+
+  // Public ingress retains the existing error code. The console can surface the offending field.
+  public static class InvalidJob extends FosException {
+    public final String field;
+
+    InvalidJob(String field) {
+      super(400, "INVALID_CONTRACT");
+      this.field = field;
+    }
+  }
+
+  private void job(JsonNode n) {
+    if (!n.path("seqNo").isTextual() || !n.path("seqNo").asText().matches("[0-9]+"))
+      throw new InvalidJob("seqNo");
+    str(n, "seqNo");
+    str(n, "jobId");
+    en(n, "jobType", "LOAD DSCH YARD");
+    en(n, "jobAction", "LOAD UNLOAD");
+    en(n, "jobState", "DISPATCH CANCEL FINISH UPDATE");
+    nullable(n, "vesselVisit");
+    JsonNode details = n.path("jobDetails");
+    if (!details.isArray() || details.isEmpty()) throw new InvalidJob("jobDetails");
+    for (int index = 0; index < details.size(); index++) {
+      String path = "jobDetails[" + index + "]";
+      JsonNode d = details.get(index);
+      String branch = "";
+      try {
+        object(d, "container fromPosition toPosition conePlan pow twinFlag");
+        branch = ".container";
+        JsonNode c = d.get("container");
+        object(c, "cntrNo cntrIso vehiclePos weight");
+        str(c, "cntrNo");
+        str(c, "cntrIso");
+        en(c, "vehiclePos", "F A M 0");
+        JsonNode w = c.get("weight");
+        if (w != null
+            && !w.isNull()
+            && (!w.isIntegralNumber() || !w.canConvertToInt() || w.intValue() < 0))
+          throw new InvalidJob("weight");
+        branch = ".fromPosition";
+        position(d.get("fromPosition"));
+        branch = ".toPosition";
+        position(d.get("toPosition"));
+        branch = "";
+        str(d, "conePlan");
+        str(d, "pow");
+        en(d, "twinFlag", "T Y N");
+      } catch (InvalidJob ex) {
+        throw new InvalidJob(path + branch + "." + ex.field);
+      } catch (FosException ex) {
+        throw new InvalidJob(path + branch);
+      }
+    }
+  }
+
+  public Validated validateAssignment(byte[] bytes) {
+    try {
+      var result = validate(MessageType.VEHICLE_JOB, bytes);
+      var details = result.json().get("jobDetails");
+      String flag = details.get(0).get("twinFlag").asText();
+      Set<String> containers = new HashSet<>();
+      if (details.size() != ("N".equals(flag) ? 1 : 2))
+        throw new InvalidJob("jobDetails.length / twinFlag");
+      for (var detail : details) {
+        if (!flag.equals(detail.get("twinFlag").asText()))
+          throw new InvalidJob("jobDetails[].twinFlag");
+        if (!containers.add(detail.at("/container/cntrNo").asText()))
+          throw new InvalidJob("jobDetails[].container.cntrNo");
+      }
+      return result;
+    } catch (InvalidJob ex) {
+      throw new FosException(400, ex.field + ": invalid or missing value");
     }
   }
 
@@ -292,7 +345,11 @@ public class ContractValidator {
   }
 
   private String str(JsonNode n, String key) {
-    return text(n.get(key), p.maxIdentifier());
+    try {
+      return text(n.get(key), p.maxIdentifier());
+    } catch (FosException ex) {
+      throw new InvalidJob(key);
+    }
   }
 
   private String text(JsonNode n, int max) {
@@ -306,7 +363,7 @@ public class ContractValidator {
   }
 
   private void en(JsonNode n, String key, String vals) {
-    if (!Arrays.asList(vals.split(" ")).contains(str(n, key))) bad();
+    if (!Arrays.asList(vals.split(" ")).contains(str(n, key))) throw new InvalidJob(key);
   }
 
   private void bad() {

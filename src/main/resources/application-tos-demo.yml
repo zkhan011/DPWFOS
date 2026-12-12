@@ -1,0 +1,28 @@
+# Synthetic mapping vocabulary for the loopback TOS simulator.
+fos:
+  kafka:
+    enabled: false
+  simulator:
+    available: true
+  tos:
+    enabled: false
+    dispatch-enabled: false
+    assignment-field: assignment_id
+    revision-field: source_revision
+    priority-field: priority
+    fresh-seconds: 300
+    version: demo-1
+    cone-plan: TEST
+    twin-flags: {single: N, bound: T, pair: Y}
+    vehicle-positions: {C: M, front: F, rear: A}
+    pools: {QC01: POOL01}
+    locations:
+      QC01: '{"type":"QC","cranePosition":{"QCId":"QC01","laneNo":"01"}}'
+    recognised-stages: [DSCH-8]
+    destinations:
+      DSCH-7: planned_yard_position
+      DSCH-8: planned_yard_position
+      LOAD-2: quay_crane
+      YARD-2: planned_yard_position
+    yard-grammar: '(?<block>[0-9]{2}[A-Z])(?<bay>[0-9]{2})[A-Z][.][0-9]'
+    operational-updates: [seqNo]

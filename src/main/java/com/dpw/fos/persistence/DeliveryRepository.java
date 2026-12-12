@@ -90,6 +90,24 @@ FROM message_inbox i WHERE i.receipt_id=?
             w.receipt()));
   }
 
+  public boolean positionReady(Work w) {
+    if (w.type() != MessageType.VEHICLE_JOB || "SIMULATED".equals(w.simulatorMode())) return true;
+    return Boolean.TRUE.equals(
+        db.queryForObject(
+            """
+SELECT NOT EXISTS(
+  SELECT 1 FROM tos_dispatch_position guard
+  LEFT JOIN tos_vehicle_position p ON p.origin='REAL' AND p.vehicle_id=?
+  WHERE guard.receipt_id=? AND (p.current_pos IS DISTINCT FROM guard.current_pos
+    OR p.event_time NOT BETWEEN clock_timestamp()-guard.freshness_seconds*interval '1 second' AND clock_timestamp())
+  AND NOT EXISTS(SELECT 1 FROM delivery_attempt WHERE delivery_id=? AND destination IS NOT NULL))
+""",
+            Boolean.class,
+            w.vehicleId(),
+            w.receipt(),
+            w.id()));
+  }
+
   public boolean sessionReady(Work w) {
     if (w.type() != MessageType.VEHICLE_JOB) return true;
     if (w.simulatorMode() != null) return simulatorReady(w);

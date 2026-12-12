@@ -1,0 +1,266 @@
+package com.dpw.fos.tos;
+
+import com.dpw.fos.admin.EndpointSettings;
+import com.dpw.fos.domain.FosException;
+import com.dpw.fos.persistence.InboxRepository;
+import com.dpw.fos.simulator.SimulatorConsole;
+import com.fasterxml.jackson.databind.*;
+import java.util.*;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.stereotype.Controller;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.*;
+
+@Controller
+@RequestMapping("/admin/tos")
+@ConditionalOnProperty(name = "fos.admin.enabled", havingValue = "true")
+@PreAuthorize("hasRole('ADMIN')")
+public class TosAdmin {
+  private final JdbcTemplate db;
+  private final TosRules r;
+  private final TosPoller poller;
+  private final JobIngestion jobs;
+  private final SimulatorConsole simulator;
+  private final InboxRepository inbox;
+  private final ObjectMapper json;
+  private final EndpointSettings endpoints;
+
+  TosAdmin(
+      JdbcTemplate db,
+      TosRules rules,
+      TosPoller poller,
+      JobIngestion jobs,
+      SimulatorConsole simulator,
+      InboxRepository inbox,
+      ObjectMapper json,
+      EndpointSettings endpoints) {
+    this.db = db;
+    this.r = rules;
+    this.poller = poller;
+    this.jobs = jobs;
+    this.simulator = simulator;
+    this.inbox = inbox;
+    this.json = json;
+    this.endpoints = endpoints;
+  }
+
+  @GetMapping
+  public String view(Model model) {
+    model.addAttribute("section", "tos");
+    model.addAttribute(
+        "control",
+        db.queryForMap("SELECT *,coalesce(lease_until>now(),false) AS running FROM tos_control"));
+    model.addAttribute("count", poller.vehicles().stream().filter(RecapClient::validId).count());
+    model.addAttribute("enabled", r.enabled());
+    model.addAttribute("dispatch", r.dispatchEnabled());
+    model.addAttribute("version", r.version());
+    model.addAttribute("auth", r.bearerToken() != null && !r.bearerToken().isBlank());
+    model.addAttribute(
+        "sim",
+        db.queryForMap(
+            """
+            SELECT m.enabled,s.mode,s.fms_url FROM simulator_console s CROSS JOIN module_control m
+            WHERE m.name='simulator'
+            """));
+    model.addAttribute(
+        "assignments",
+        db.queryForList(
+            """
+SELECT origin,vehicle_id,source_id,job_id,revision,last_state,last_receipt FROM tos_assignment
+ORDER BY revision DESC LIMIT 100
+"""));
+    try {
+      var target = endpoints.resolve("vehicle-job");
+      model.addAttribute("receiver", target == null ? "Unset" : endpoints.validate(target.url()));
+    } catch (FosException ex) {
+      model.addAttribute("issue", ex.code);
+    }
+    try {
+      model.addAttribute(
+          "source", r.endpoint() == null ? "Unset" : endpoints.validate(r.endpoint()));
+    } catch (FosException ex) {
+      model.addAttribute("source", "Host or transport disallowed");
+    }
+    var missing = new ArrayList<String>();
+    if (!String.valueOf(model.getAttribute("receiver")).endsWith("/api/v1/vehicle_job"))
+      missing.add("FMS vehicle-job URL");
+    if (r.assignmentField() == null) missing.add("assignment-field");
+    if (r.revisionField() == null) missing.add("revision-field");
+    if (r.priorityField() == null) missing.add("priority-field");
+    if (r.conePlan() == null) missing.add("cone-plan");
+    if (r.twinFlags() == null) missing.add("twin-flags");
+    if (r.vehiclePositions() == null) missing.add("vehicle-positions");
+    if (r.locations() == null) missing.add("locations");
+    if (r.destinations() == null) missing.add("destinations");
+    if (r.pools() == null) missing.add("pools");
+    if (r.yardGrammar() == null) missing.add("yard-grammar");
+    if (!r.unpagedConfirmed() && r.pageParameter() == null) missing.add("pagination");
+    model.addAttribute("missing", String.join(", ", missing));
+    model.addAttribute(
+        "holds", db.queryForList("SELECT * FROM tos_review ORDER BY last_seen DESC LIMIT 50"));
+    model.addAttribute(
+        "commands",
+        db.queryForList(
+            """
+SELECT a.source_id,a.origin,c.*,i.msg_id,i.vehicle_id,d.state,i.received_at FROM tos_command c
+JOIN tos_assignment a USING(job_id) JOIN message_inbox i USING(receipt_id)
+JOIN delivery d USING(receipt_id) ORDER BY i.received_at DESC LIMIT 50
+"""));
+    model.addAttribute(
+        "positions",
+        db.queryForList(
+            """
+SELECT s.origin,s.vehicle_id,s.action,s.event_time,p.current_pos,p.event_time AS observed,
+p.event_time BETWEEN now()-?*interval '1 second' AND now() AS fresh,
+s.action='IN' AND s.event_time>now()-session_ttl_seconds*interval '1 second' AS eligible
+FROM vehicle_session s LEFT JOIN tos_vehicle_position p USING(origin,vehicle_id)
+CROSS JOIN operational_policy ORDER BY s.event_time DESC LIMIT 100
+""",
+            r.freshSeconds()));
+    return "tos";
+  }
+
+  @PostMapping("/settings")
+  @Transactional
+  public String settings(
+      @RequestParam(defaultValue = "false") boolean adapter,
+      @RequestParam(defaultValue = "false") boolean scheduled,
+      @RequestParam int interval,
+      Authentication auth) {
+    if (interval < 1 || interval > 86400) throw new FosException(400, "INVALID_INTERVAL");
+    db.update(
+        "UPDATE tos_control SET"
+            + " adapter_enabled=?,scheduler_enabled=?,interval_seconds=?,next_poll=now() WHERE"
+            + " id=1",
+        adapter,
+        scheduled,
+        interval);
+    inbox.audit(
+        auth.getName(),
+        "TOS_SETTINGS",
+        null,
+        "adapter=" + adapter + ", scheduler=" + scheduled + ", interval=" + interval,
+        "OK");
+    return "redirect:/admin/tos";
+  }
+
+  @PostMapping("/poll")
+  @ResponseBody
+  public Object poll(@RequestParam boolean preview, Authentication auth) {
+    inbox.audit(
+        auth.getName(), preview ? "TOS_PREVIEW" : "TOS_POLL_NOW", null, "Recap", "REQUESTED");
+    return poller.cycle(true, preview);
+  }
+
+  @PostMapping("/position")
+  @ResponseBody
+  public Object position(
+      @RequestParam String vehicle, @RequestParam String currentPos, Authentication auth) {
+    simulator.status(vehicle, currentPos, auth.getName());
+    return Map.of("accepted", true);
+  }
+
+  @PostMapping("/simulate")
+  @ResponseBody
+  @Transactional
+  public JsonNode simulate(
+      @RequestParam String payload,
+      @RequestParam String mode,
+      @RequestParam long revision,
+      @RequestParam boolean preview,
+      @RequestParam boolean raw,
+      @RequestParam UUID token,
+      @RequestParam String response,
+      Authentication auth)
+      throws java.io.IOException {
+    simulator.active();
+    String actor = auth.getName();
+    var config = db.queryForMap("SELECT * FROM simulator_console WHERE id=1 FOR SHARE");
+    if (!mode.equals(config.get("mode"))
+        || revision != ((Number) config.get("revision")).longValue())
+      throw new FosException(409, "SETTINGS_CHANGED_REFRESH");
+    if (!Set.of(
+            "SUCCESS",
+            "REJECT",
+            "202",
+            "429",
+            "500",
+            "TIMEOUT",
+            "MALFORMED",
+            "MISMATCH",
+            "DUPLICATE")
+        .contains(response)) throw new FosException(400, "INVALID_MOCK_RESPONSE");
+    if (payload.length() > 262144) throw new FosException(413, "PAYLOAD_TOO_LARGE");
+    String input = json.writeValueAsString(List.of(payload, mode, revision, raw, response));
+    if (!preview) {
+      db.queryForObject(
+          "SELECT pg_advisory_xact_lock(hashtextextended(?,0)) IS NULL",
+          Boolean.class,
+          "submission:" + token);
+      var prior =
+          db.queryForList(
+              "SELECT response::text AS"
+                  + " result,fingerprint=encode(sha256(convert_to(?,'UTF8')),'hex') AS matches FROM"
+                  + " tos_submission WHERE actor=? AND token=?",
+              input,
+              actor,
+              token);
+      if (!prior.isEmpty()) {
+        if (!Boolean.TRUE.equals(prior.getFirst().get("matches")))
+          throw new FosException(409, "SUBMISSION_TOKEN_CONFLICT");
+        return json.readTree((String) prior.getFirst().get("result"));
+      }
+    }
+    JsonNode result;
+    List<UUID> receipts = new ArrayList<>();
+    if (raw) {
+      var rows = RecapClient.envelope(RecapClient.JSON.readTree(payload));
+      var mapped =
+          jobs.process(rows, new JobIngestion.Route("SIM_" + mode, mode, revision, actor), preview);
+      mapped.stream()
+          .filter(x -> "QUEUED".equals(x.status()))
+          .forEach(x -> receipts.add(x.receiptId()));
+      result = json.valueToTree(mapped);
+    } else {
+      simulator.validate(payload);
+      var body = RecapClient.JSON.readTree(payload);
+      if (preview) return body;
+      var receipt = simulator.dispatch(payload, mode, revision, actor);
+      receipts.add(receipt.receiptId());
+      result = json.valueToTree(Map.of("receipt", receipt, "payload", body));
+    }
+    if (!preview) {
+      if (mode.equals("SIMULATED"))
+        for (UUID id : receipts)
+          db.update(
+              "UPDATE simulator_dispatch SET mock_response=? WHERE receipt_id=? AND"
+                  + " mode='SIMULATED' AND mock_response='DEFAULT'",
+              response,
+              id);
+      db.update(
+          "INSERT INTO tos_submission"
+              + " VALUES(?,?,encode(sha256(convert_to(?,'UTF8')),'hex'),?::jsonb)",
+          actor,
+          token,
+          input,
+          result.toString());
+      inbox.audit(actor, "TOS_SIMULATE", null, mode, "ACCEPTED");
+    }
+    return result;
+  }
+
+  @ExceptionHandler(FosException.class)
+  public ResponseEntity<?> error(FosException ex) {
+    return ResponseEntity.status(ex.status).body(Map.of("error", ex.code));
+  }
+
+  @ExceptionHandler(com.fasterxml.jackson.core.JsonProcessingException.class)
+  public ResponseEntity<?> invalid() {
+    return ResponseEntity.badRequest().body(Map.of("error", "Invalid JSON or duplicate keys"));
+  }
+}

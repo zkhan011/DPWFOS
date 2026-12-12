@@ -11,15 +11,18 @@ import org.springframework.stereotype.Component;
 @Component
 public class ModuleGuard {
   public ModuleGuard(FosProperties p, UitvProperties u, SimulatorProperties s, Environment env) {
+    if (env.matchesProfiles("tos-demo")
+        && (p.production()
+            || !env.matchesProfiles("local")
+            || env.getProperty("fos.tos.enabled", Boolean.class, false)))
+      throw new IllegalStateException("TOS demo requires local profile and disabled polling");
     if (p.production() && u.available() && !u.tls())
       throw new IllegalStateException("Production UITV requires TLS");
     if (s.available()) {
       if (p.production()
           || !p.devAuth()
-          || !env.getProperty("fos.kafka.enabled", Boolean.class, false)
           || !env.getProperty("fos.workers.enabled", Boolean.class, false))
-        throw new IllegalStateException(
-            "Simulator requires local mock authentication, Kafka and workers");
+        throw new IllegalStateException("Simulator requires local mock authentication and workers");
       URI api = URI.create(s.apiBaseUrl());
       if (!loopback(api)
           || api.getUserInfo() != null

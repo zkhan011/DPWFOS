@@ -161,14 +161,27 @@ public class ReceiverClient {
       return new Outcome("BUSINESS_REJECTED", "HTTP_REJECTED", status, null, Duration.ZERO);
     JsonNode body;
     try {
-      body = mapper.readTree(res.body());
+      body =
+          mapper
+              .reader()
+              .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+              .with(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+              .readTree(res.body());
     } catch (java.io.IOException e) {
       return Outcome.of("UNKNOWN", "RESPONSE_CONTRACT_MISMATCH");
     }
+    boolean jobAck =
+        status == 200
+            && w.type() == com.dpw.fos.domain.MessageType.VEHICLE_JOB
+            && URI.create(target.url()).getPath().endsWith("/api/v1/vehicle_job");
     if (body == null
         || !body.path("msgId").isTextual()
         || !w.msgId().equals(body.path("msgId").asText())
-        || !body.path("code").isTextual())
+        || !body.path("code").isTextual()
+        || body.path("code").asText().isBlank()
+        || (jobAck && (!body.has("message") || !body.has("data")))
+        || (body.has("message") && !body.get("message").isTextual())
+        || (body.has("data") && !body.get("data").isObject()))
       return Outcome.of("UNKNOWN", "RESPONSE_CONTRACT_MISMATCH");
     String code = body.get("code").textValue();
     if (code.length() > 128) return Outcome.of("UNKNOWN", "RESPONSE_CODE_TOO_LONG");

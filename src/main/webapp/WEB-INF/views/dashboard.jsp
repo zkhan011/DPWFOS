@@ -1,7 +1,7 @@
 <%@ page contentType="text/html;charset=UTF-8" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FOS · Integration console</title><link rel="stylesheet" href="<c:url value='/admin/assets/style.css'/>"></head><body>
-<aside class="sidebar"><a class="brand" href="<c:url value='/admin'/>"><span class="brand-mark">F</span><span>FOS<small>INTEGRATION CONSOLE</small></span></a><p class="nav-label">WORKSPACE</p><nav><a href="<c:url value='/admin/control-center'/>">Control center</a><a href="<c:url value='/admin/solace'/>">Solace events</a><a href="#overview" class="selected">Simulator &amp; modules</a><a href="<c:url value='/admin/endpoints'/>">Endpoint settings</a><a href="<c:url value='/admin/messages'/>">Message history</a><a href="<c:url value='/admin/kafka'/>">Kafka logs</a><a href="#modules">Module controls</a><a href="#simulator">TOS / FMS simulator</a><a href="#uitv">UITV telemetry</a><a href="#deliveries">Delivery monitor</a></nav><div class="sidebar-bottom"><span class="dot"></span> Operations workspace<p>FMS ↔ FOS ↔ TOS</p></div></aside>
+<aside class="sidebar"><a class="brand" href="<c:url value='/admin'/>"><span class="brand-mark">F</span><span>FOS<small>INTEGRATION CONSOLE</small></span></a><p class="nav-label">WORKSPACE</p><nav><a href="<c:url value='/admin/control-center'/>">Control center</a><a href="<c:url value='/admin/tos'/>">TOS job orders</a><a href="<c:url value='/admin/solace'/>">Solace events</a><a href="#overview" class="selected">Simulator &amp; modules</a><a href="<c:url value='/admin/endpoints'/>">Endpoint settings</a><a href="<c:url value='/admin/messages'/>">Message history</a><a href="<c:url value='/admin/kafka'/>">Kafka logs</a><a href="#modules">Module controls</a><a href="#simulator">TOS / FMS simulator</a><a href="#uitv">UITV telemetry</a><a href="#deliveries">Delivery monitor</a></nav><div class="sidebar-bottom"><span class="dot"></span> Operations workspace<p>FMS ↔ FOS ↔ TOS</p></div></aside>
 <div class="workspace"><header><span>Operations / <strong>Integration console</strong></span><div class="header-actions"><a class="button" href="<c:url value='/admin'/>">Refresh</a><form method="post" action="<c:url value='/admin/logout'/>"><input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}"><button class="quiet">Sign out</button></form></div></header>
 <main id="overview"><div class="page-title"><div><p class="eyebrow">CONTROL CENTER</p><h1>Integration overview</h1><p class="muted">Manage modules. Follow deliveries. Test the complete round trip.</p></div><span class="pill">FOS v0.2</span></div>
 <c:if test="${not empty notice}"><div class="notice" role="status"><c:out value="${notice}"/></div></c:if>
@@ -17,18 +17,29 @@
 <p class="fine">Live status refreshes every second without replacing your draft. Real mode sends to an actual FMS endpoint. The selected destination is saved with each job.</p>
 <div class="module-grid">
 <form id="fms-settings"><label>FMS behavior<select id="fms-mode"><option value="SIMULATED">Simulated FMS</option><option value="REAL">Real FMS</option></select></label>
-<label>Real FMS job endpoint<input id="fms-url" type="url" maxlength="1000" placeholder="http://fms-host:8080/vehicle-job"></label>
+<label>Real FMS job endpoint<input id="fms-url" type="url" maxlength="1000" placeholder="http://fms-host:8080/api/v1/vehicle_job"></label>
 <p class="fine">Enter the complete job URL. Its hostname must be in FOS_SIMULATOR_FMS_HOSTS. Optional bearer credentials are configured on the server.</p>
 <label><input id="fms-idempotency" type="checkbox"> Real FMS confirms deduplication by message ID</label>
 <button class="primary" type="submit">Save FMS settings</button><button type="button" id="reload-fms-settings">Reload saved settings</button><p id="route-summary" class="fine"></p></form>
 <div><h3>Vehicle login status</h3><label>Logged-in vehicle<select id="live-vehicle"><option value="">Waiting for logins…</option></select></label>
 <button type="button" id="apply-vehicle">Apply vehicle to draft</button>
-<form id="sim-session"><label>Simulated vehicle<input id="sim-vehicle" value="SIM-TRUCK-01" maxlength="128" required></label><button name="action" value="IN" type="submit">Simulate login</button><button name="action" value="OUT" type="submit">Simulate logout</button></form>
+<form id="sim-session"><label>Simulated vehicle<input id="sim-vehicle" value="SIM-TRUCK-01" maxlength="128" required></label><button name="action" value="IN" type="submit">Simulate login</button><button name="action" value="OUT" type="submit">Simulate logout</button><label>currentPos<input id="sim-pos" value="QC01"></label><button type="button" id="sim-status">Simulate VehicleStatus</button></form>
 <p class="fine">Real status comes only from accepted FMS login/logout events. A simulated login cannot authorize a real-FMS job.</p></div></div>
 <div class="table-wrap"><table><thead><tr><th>Source</th><th>Vehicle</th><th>Status</th><th>Operator</th><th>Event time</th></tr></thead><tbody id="vehicle-status"></tbody></table></div>
-<form id="job-editor"><label>Editable TOS job JSON<textarea id="job-payload" rows="22" maxlength="262144" spellcheck="false" required></textarea></label>
-<div class="editor-actions"><button type="button" id="new-job">New job template</button><button type="button" id="format-job">Format JSON</button><button type="button" id="validate-job">Validate payload</button><button type="submit" id="dispatch-job" class="primary" disabled>Send job</button></div>
+<p>Disabling the simulator pauses queued simulator deliveries. In-flight requests can finish.</p>
+<form id="job-editor">
+<label>Input<select id="input-kind"><option value="canonical">Canonical VehicleJob</option><option value="raw">Raw TOS recap JSON</option></select></label>
+<div class="editor-actions" id="scenarios"></div>
+<label id="mock-options">Mock FMS response<select id="mock-response">
+<option value="SUCCESS">200 · 0 success</option><option value="REJECT">200 · 1001 business rejected</option>
+<option>202</option><option>429</option><option>500</option><option>TIMEOUT</option><option>MALFORMED</option><option>MISMATCH</option><option>DUPLICATE</option></select></label>
+<label>Editable TOS job JSON<textarea id="job-payload" rows="22" maxlength="262144" spellcheck="false" required></textarea></label>
+<div class="editor-actions"><button type="button" id="new-job">New job template</button><button type="button" id="format-job">Format JSON</button><button type="button" id="validate-job">Validate payload</button><button type="submit" id="dispatch-job" class="primary" disabled>Send Through FOS</button>
+<button type="button" id="preview-job">Preview Mapping</button>
+<button type="button" id="clone-job">Clone as New Job</button><button type="button" id="reset-job">Reset Form</button></div>
 <p id="dispatch-hint" class="fine">Choose a logged-in vehicle and prepare a job.</p><p id="console-result" role="status" aria-live="polite"></p></form>
+<h3>Mapping and submission result</h3><pre id="mapped-job"></pre>
+<a id="delivery-link" href="<c:url value='/admin/messages'/>">View Delivery Status · Retry / Reconcile</a>
 <h3>Live FMS login / logout events</h3><p class="fine">Latest 100 accepted events; vehicle status uses event timestamps. Older events remain visible but do not reverse a newer login/logout. Status shows the latest 500 vehicles.</p>
 <div class="table-wrap"><table><thead><tr><th>Received</th><th>Source</th><th>Vehicle</th><th>Action</th><th>Operator</th><th>Event time</th></tr></thead><tbody id="session-events"></tbody></table></div>
 <h3>Manual job deliveries</h3><div class="table-wrap"><table><thead><tr><th>Message</th><th>Vehicle</th><th>Mode</th><th>Destination</th><th>State</th><th>Outcome</th></tr></thead><tbody id="manual-deliveries"></tbody></table></div>
