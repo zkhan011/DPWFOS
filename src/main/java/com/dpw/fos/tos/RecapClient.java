@@ -27,7 +27,15 @@ class RecapClient {
   private final EndpointSettings endpoints;
   private final HttpClient client;
 
+  private final PollConnection connection;
+
   RecapClient(TosRules r, EndpointSettings endpoints) {
+    this(r, endpoints, null);
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  RecapClient(TosRules r, EndpointSettings endpoints, PollConnection connection) {
+    this.connection = connection;
     this.r = r;
     this.endpoints = endpoints;
     client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(r.connectSeconds())).build();
@@ -38,6 +46,10 @@ class RecapClient {
   }
 
   URI uri(List<String> ids, int page) {
+    return uri(ids, page, PollConnection.deployment(r, endpoints).endpoint());
+  }
+
+  private URI uri(List<String> ids, int page, String endpoint) {
     if (ids.isEmpty() || !ids.stream().allMatch(RecapClient::validId))
       throw new FosException(400, "INVALID_VEHICLE_FILTER");
     var cols = new LinkedHashSet<>(List.of(COLUMNS.split(",")));
@@ -47,9 +59,9 @@ class RecapClient {
         throw new FosException(409, "INVALID_COLUMN_CONFIGURATION");
       cols.add(field);
     }
-    if (r.endpoint() == null) throw new FosException(409, "TOS_ENDPOINT_REQUIRED");
+
     var builder =
-        UriComponentsBuilder.fromUriString(endpoints.validate(r.endpoint()))
+        UriComponentsBuilder.fromUriString(endpoint)
             .queryParam("entityType", "UnitVO")
             .queryParam("displayColumns", String.join(",", cols))
             .queryParam(
@@ -88,12 +100,15 @@ class RecapClient {
 
   List<JsonNode> fetch(List<String> ids) {
     var rows = new ArrayList<JsonNode>();
+    if (ids.isEmpty()) return rows;
+    var settings =
+        connection == null ? PollConnection.deployment(r, endpoints) : connection.snapshot();
     var batches = new ArrayList<List<String>>();
     var batch = new ArrayList<String>();
     for (var id : ids) {
       batch.add(id);
       if (batch.size() > r.batchSize()
-          || uri(batch, r.maxPages()).toASCIIString().length() > r.maxUri()) {
+          || uri(batch, r.maxPages(), settings.endpoint()).toASCIIString().length() > r.maxUri()) {
         batch.removeLast();
         if (batch.isEmpty()) throw new FosException(409, "TOS_URI_LIMIT");
         batches.add(List.copyOf(batch));
@@ -103,7 +118,7 @@ class RecapClient {
     }
     if (!batch.isEmpty()) batches.add(batch);
     if (r.concurrency() <= 1 || batches.size() < 2) {
-      for (var group : batches) pages(group, rows);
+      for (var group : batches) pages(group, rows, settings);
       return rows;
     }
     try (var executor = java.util.concurrent.Executors.newFixedThreadPool(r.concurrency())) {
@@ -114,7 +129,7 @@ class RecapClient {
                       executor.submit(
                           () -> {
                             List<JsonNode> result = new ArrayList<>();
-                            pages(group, result);
+                            pages(group, result, settings);
                             return result;
                           }))
               .toList();
@@ -133,7 +148,7 @@ class RecapClient {
     return rows;
   }
 
-  private void pages(List<String> batch, List<JsonNode> out) {
+  private void pages(List<String> batch, List<JsonNode> out, PollConnection.Request settings) {
     if (r.pageParameter() == null && !r.unpagedConfirmed())
       throw new FosException(409, "CONFIRM_TOS_PAGINATION");
     int pages = 1;
@@ -141,14 +156,10 @@ class RecapClient {
     Integer total = null;
     Set<List<JsonNode>> seen = new HashSet<>();
     for (int page = 1; page <= pages; page++) {
-      var uri = uri(batch, page);
+      var uri = uri(batch, page, settings.endpoint());
       if (uri.toASCIIString().length() > r.maxUri()) throw new FosException(409, "TOS_URI_LIMIT");
-      var req =
-          HttpRequest.newBuilder(uri)
-              .timeout(Duration.ofSeconds(r.responseSeconds()))
-              .header("Accept", "application/json");
-      if (r.bearerToken() != null && !r.bearerToken().isBlank())
-        req.header("Authorization", "Bearer " + r.bearerToken());
+      var req = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(r.responseSeconds()));
+      settings.headers().forEach(req::header);
       var future =
           client.sendAsync(req.GET().build(), h -> new LimitedBodySubscriber(r.maxBytes()));
       try {

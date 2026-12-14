@@ -114,6 +114,7 @@ class AdminPagesTest {
 
   @Test
   void liveConsoleRequiresLoginAndCsrfAndRendersEditor() throws Exception {
+    when(simulator.isAvailable()).thenReturn(true);
     assertEquals(302, get("/admin/simulator/console/status").statusCode());
     String token = signIn();
     String html = get("/admin").body();

@@ -82,6 +82,8 @@ logging:
     format:
       console: ecs
 fos:
+  tos:
+    header-key: ${FOS_TOS_HEADER_KEY:}
   production: true
   dev-auth: false
   contract-approved: false

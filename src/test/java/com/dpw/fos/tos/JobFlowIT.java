@@ -91,12 +91,112 @@ class JobFlowIT {
         .thenReturn(new FosProperties.Target("https://localhost/api/v1/vehicle_job", null, true));
     when(client.fetch(List.of("T1"))).thenReturn(List.of(row));
     poller = new TosPoller(db, rules, tx, client, processor());
+    db.execute("TRUNCATE fms_vehicle_profile");
+    for (String vehicle : List.of("T1", "EXPIRED", "OUT"))
+      db.update(
+          "INSERT INTO fms_vehicle_profile(vehicle_id,user_id,enabled,updated_by)"
+              + " VALUES(?,'operator123',true,'test')",
+          vehicle);
     event("T1", "IN");
     var status = SimulationPayloads.create(json, "vehicle-status", "STATUS", "T1", "");
     inbox.accept(
         MessageType.VEHICLE_STATUS,
         validator.validate(MessageType.VEHICLE_STATUS, json.writeValueAsBytes(status)),
         "{}");
+  }
+
+  @Test
+  void allowlistDeniesUnknownAndRevokesActiveSession() throws Exception {
+    int before = db.queryForObject("SELECT count(*) FROM message_inbox", Integer.class);
+    assertEquals(403, assertThrows(FosException.class, () -> event("unlisted", "IN")).status);
+    assertEquals(before, db.queryForObject("SELECT count(*) FROM message_inbox", Integer.class));
+    var admin = new com.dpw.fos.admin.VehicleProfiles(db, inbox);
+    var principal =
+        new org.springframework.security.authentication.TestingAuthenticationToken(
+            "admin", "", "ROLE_ADMIN");
+    tx.executeWithoutResult(
+        t ->
+            admin.save(
+                "T1",
+                "operator123",
+                false,
+                principal,
+                new org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap()));
+    assertTrue(poller.vehicles().isEmpty());
+    assertThrows(FosException.class, () -> event("T1", "IN"));
+    var props = mock(com.dpw.fos.adapter.solace.SolaceProperties.class);
+    when(props.queue()).thenReturn("test");
+    when(props.brokerId()).thenReturn("test");
+    var ingress =
+        new com.dpw.fos.adapter.solace.SolaceIngress(
+            props, TestProperties.create(), validator, inbox, db, tx, json);
+    var login = SimulationPayloads.create(json, "vehicle-login-logout", "DENIED", "T1", "");
+    assertEquals(
+        "QUARANTINED",
+        ingress.acceptBound(
+            "test",
+            MessageType.LOGIN_LOGOUT,
+            "session",
+            "D",
+            false,
+            json.writeValueAsBytes(login),
+            null));
+    assertEquals(
+        "FMS_VEHICLE_USER_NOT_ALLOWED",
+        db.queryForObject(
+            "SELECT failure_code FROM solace_message_log WHERE broker_message_id='D'",
+            String.class));
+    assertEquals(before, db.queryForObject("SELECT count(*) FROM message_inbox", Integer.class));
+    tx.executeWithoutResult(
+        t ->
+            admin.save(
+                "T1",
+                "operator123",
+                true,
+                principal,
+                new org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap()));
+    assertTrue(poller.vehicles().isEmpty());
+    event("T1", "IN");
+    assertEquals(List.of("T1"), poller.vehicles());
+  }
+
+  @Test
+  void encryptedPollingHeadersAndEndpointChanges() {
+    when(endpoints.validate(anyString())).thenAnswer(a -> a.getArgument(0));
+    var connection =
+        new PollConnection(
+            db, rules, endpoints, inbox, Base64.getEncoder().encodeToString(new byte[32]));
+    tx.executeWithoutResult(
+        t ->
+            connection.save(
+                "https://tos.example/Listing",
+                "replace",
+                "Authorization: Bearer test-value\nX-Terminal: T2",
+                0,
+                "admin"));
+    assertEquals("Bearer test-value", connection.snapshot().headers().get("Authorization"));
+    assertFalse(connection.view().toString().contains("test-value"));
+    assertEquals(
+        0,
+        db.queryForObject(
+            "SELECT position(convert_to('test-value','UTF8') in encrypted_headers) FROM"
+                + " tos_connection",
+            Integer.class));
+    assertThrows(
+        FosException.class,
+        () -> connection.save("https://new.example/Listing", "keep", "", 1, "admin"));
+    assertThrows(
+        FosException.class,
+        () ->
+            connection.save("https://tos.example/Listing", "replace", "Host: invalid", 1, "admin"));
+    assertThrows(
+        FosException.class,
+        () ->
+            connection.save(
+                "https://tos.example/Listing", "replace", "Accept: x\naccept: y", 1, "admin"));
+    tx.executeWithoutResult(
+        t -> connection.save("https://new.example/Listing", "replace", "", 1, "admin"));
+    assertNull(connection.snapshot().headers().get("Authorization"));
   }
 
   @AfterEach

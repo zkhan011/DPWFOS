@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.*;
 @PreAuthorize("hasRole('ADMIN')")
 public class TosAdmin {
   private final JdbcTemplate db;
+  private final PollConnection connection;
   private final TosRules r;
   private final TosPoller poller;
   private final JobIngestion jobs;
@@ -38,7 +39,9 @@ public class TosAdmin {
       SimulatorConsole simulator,
       InboxRepository inbox,
       ObjectMapper json,
-      EndpointSettings endpoints) {
+      EndpointSettings endpoints,
+      PollConnection connection) {
+    this.connection = connection;
     this.db = db;
     this.r = rules;
     this.poller = poller;
@@ -59,7 +62,20 @@ public class TosAdmin {
     model.addAttribute("enabled", r.enabled());
     model.addAttribute("dispatch", r.dispatchEnabled());
     model.addAttribute("version", r.version());
-    model.addAttribute("auth", r.bearerToken() != null && !r.bearerToken().isBlank());
+    var saved = connection.view();
+    model.addAttribute("connection", saved);
+    try {
+      model.addAttribute("defaultUrl", endpoints.validate(r.endpoint()));
+    } catch (RuntimeException ignored) {
+      model.addAttribute("defaultUrl", "");
+    }
+    boolean overridden = saved.get("endpoint") != null;
+    model.addAttribute(
+        "auth",
+        overridden
+            ? java.util.Arrays.stream(String.valueOf(saved.get("header_names")).split(", "))
+                .anyMatch("Authorization"::equalsIgnoreCase)
+            : r.bearerToken() != null && !r.bearerToken().isBlank());
     model.addAttribute(
         "sim",
         db.queryForMap(
@@ -82,7 +98,10 @@ ORDER BY revision DESC LIMIT 100
     }
     try {
       model.addAttribute(
-          "source", r.endpoint() == null ? "Unset" : endpoints.validate(r.endpoint()));
+          "source",
+          overridden
+              ? endpoints.validate((String) saved.get("endpoint"))
+              : r.endpoint() == null ? "Unset" : endpoints.validate(r.endpoint()));
     } catch (FosException ex) {
       model.addAttribute("source", "Host or transport disallowed");
     }
@@ -123,6 +142,24 @@ CROSS JOIN operational_policy ORDER BY s.event_time DESC LIMIT 100
 """,
             r.freshSeconds()));
     return "tos";
+  }
+
+  @PostMapping("/connection")
+  public String connection(
+      @RequestParam(defaultValue = "") String endpoint,
+      @RequestParam String action,
+      @RequestParam(defaultValue = "") String headers,
+      @RequestParam long revision,
+      Authentication auth,
+      org.springframework.web.servlet.mvc.support.RedirectAttributes flash) {
+    try {
+      connection.save(endpoint, action, headers, revision, auth.getName());
+      flash.addFlashAttribute(
+          "notice", "Polling connection saved. The next cycle uses these settings.");
+    } catch (FosException ex) {
+      flash.addFlashAttribute("notice", "Polling settings were not saved: " + ex.code);
+    }
+    return "redirect:/admin/tos";
   }
 
   @PostMapping("/settings")

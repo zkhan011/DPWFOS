@@ -49,6 +49,9 @@ class SimulatorConsoleIT {
     var ds = dataSource;
     Flyway.configure().dataSource(ds).load().migrate();
     var db = new JdbcTemplate(ds);
+    db.update(
+        "INSERT INTO fms_vehicle_profile(vehicle_id,user_id,enabled,updated_by)"
+            + " VALUES('TRUCK-1','operator123',true,'test')");
     var tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
     var inbox = new InboxRepository(db, tx);
     var modules = new ModuleControl(db, tx, inbox);
