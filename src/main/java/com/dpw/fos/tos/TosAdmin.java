@@ -100,7 +100,8 @@ ORDER BY revision DESC LIMIT 100
       model.addAttribute(
           "source",
           overridden
-              ? endpoints.validate((String) saved.get("endpoint"))
+              ? endpoints.validatePollingDestination(
+                  (String) saved.get("endpoint"), (String) saved.get("approved_host"))
               : r.endpoint() == null ? "Unset" : endpoints.validate(r.endpoint()));
     } catch (FosException ex) {
       model.addAttribute("source", "Host or transport disallowed");
@@ -148,16 +149,26 @@ CROSS JOIN operational_policy ORDER BY s.event_time DESC LIMIT 100
   public String connection(
       @RequestParam(defaultValue = "") String endpoint,
       @RequestParam String action,
+      @RequestParam(defaultValue = "false") boolean approveHost,
       @RequestParam(defaultValue = "") String headers,
       @RequestParam long revision,
       Authentication auth,
       org.springframework.web.servlet.mvc.support.RedirectAttributes flash) {
     try {
-      connection.save(endpoint, action, headers, revision, auth.getName());
+      connection.save(endpoint, action, headers, revision, auth.getName(), approveHost);
       flash.addFlashAttribute(
           "notice", "Polling connection saved. The next cycle uses these settings.");
     } catch (FosException ex) {
-      flash.addFlashAttribute("notice", "Polling settings were not saved: " + ex.code);
+      flash.addFlashAttribute(
+          "notice",
+          switch (ex.code) {
+            case "ENDPOINT_URL_NOT_ALLOWED" ->
+                "Check the hostname and approve the TOS host below. Use HTTPS outside the local"
+                    + " profile.";
+            case "USE_BASE_URL_OR_RECAP_QUERY" ->
+                "Remove custom query parameters. FOS builds the vehicle filters.";
+            default -> "Polling settings were not saved: " + ex.code;
+          });
     }
     return "redirect:/admin/tos";
   }

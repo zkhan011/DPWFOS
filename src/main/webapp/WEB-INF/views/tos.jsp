@@ -3,12 +3,13 @@
 <%@ include file="operations-header.jspf" %>
 <div class="page-title"><h1>TOS job orders</h1></div>
 <section class="panel"><h2>Polling connection</h2>
-<p>Use the base Recap Listing URL. FOS adds the vehicle filters and query parameters.</p>
+<p>Paste the base URL or a Recap Listing URL with its generated query. FOS builds fresh filters for eligible vehicles.</p>
 <form method="post" action="<c:url value='/admin/tos/connection'/>">
 <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}">
 <input type="hidden" name="revision" value="<c:out value='${connection.revision}'/>">
-<label>TOS polling URL<input type="url" maxlength="1000" name="endpoint" value="<c:out value='${empty connection.endpoint ? defaultUrl : connection.endpoint}'/>"></label>
-<label>HTTP headers<select name="action"><option value="keep">Keep saved override headers</option><option value="replace">Replace override headers with the values below</option><option value="reset">Restore deployment URL and headers</option></select></label>
+<label>TOS polling URL<input type="text" inputmode="url" maxlength="16384" name="endpoint" value="<c:out value='${empty connection.endpoint ? defaultUrl : connection.endpoint}'/>"></label>
+<label><input type="checkbox" name="approveHost"> Approve this hostname for the TOS polling connection</label>
+<label>HTTP headers<select name="action"><option value="auto">Keep saved headers unless replacements are entered</option><option value="replace">Replace override headers with the values below</option><option value="reset">Restore deployment URL and headers</option></select></label>
 <label>Replacement headers, one per line<textarea name="headers" rows="3" maxlength="16384" autocomplete="off" spellcheck="false" placeholder="Accept: application/json"></textarea></label>
 <p class="fine">Saved override headers: <c:out value="${empty connection.header_names ? 'None' : connection.header_names}"/>. Values are write-only. A URL override uses its own credentials.</p>
 <button class="primary">Save polling connection</button></form></section>

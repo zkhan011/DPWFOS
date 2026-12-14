@@ -39,6 +39,10 @@ public class EndpointSettings {
   }
 
   public String validate(String url) {
+    return validatePollingDestination(url, null);
+  }
+
+  public String validatePollingDestination(String url, String approvedHost) {
     try {
       URI u = URI.create(url);
       boolean local =
@@ -51,8 +55,10 @@ public class EndpointSettings {
           || u.getPort() == 0
           || u.getPort() > 65535
           || !("https".equals(u.getScheme()) || (local && "http".equals(u.getScheme())))
-          || properties.allowedHosts() == null
-          || properties.allowedHosts().stream().noneMatch(h -> h.equalsIgnoreCase(u.getHost())))
+          || (!u.getHost().equalsIgnoreCase(approvedHost)
+              && (properties.allowedHosts() == null
+                  || properties.allowedHosts().stream()
+                      .noneMatch(h -> h.equalsIgnoreCase(u.getHost())))))
         throw new IllegalArgumentException();
       return u.toString();
     } catch (IllegalArgumentException ex) {
