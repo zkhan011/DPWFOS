@@ -62,6 +62,12 @@ ORDER BY vehicle_id
   }
 
   List<JobIngestion.Result> cycle(boolean manual, boolean preview) {
+    return report(manual, preview).results();
+  }
+
+  record PollReport(int vehiclesQueried, int rowsReceived, List<JobIngestion.Result> results) {}
+
+  PollReport report(boolean manual, boolean preview) {
     if (!rules.enabled()) throw new FosException(409, "TOS_ADAPTER_DISABLED");
     UUID owner = UUID.randomUUID();
     if (manual
@@ -80,13 +86,16 @@ AND (? OR (scheduler_enabled AND next_poll<=clock_timestamp()))
                 manual)
             == 0) {
       if (manual) throw new FosException(409, "TOS_CYCLE_BUSY");
-      return List.of();
+      return new PollReport(0, 0, List.of());
     }
     try {
       var eligible = vehicles();
-      List<JsonNode> rows = client.fetch(eligible.stream().filter(RecapClient::validId).toList());
+      var ids = eligible.stream().filter(RecapClient::validId).toList();
+      List<JsonNode> rows = client.fetch(ids);
       var invalid = eligible.stream().filter(v -> !RecapClient.validId(v)).toList();
-      if (preview) return jobs.process(rows, JobIngestion.Route.poll(), true);
+      if (preview)
+        return new PollReport(
+            ids.size(), rows.size(), jobs.process(rows, JobIngestion.Route.poll(), true));
       return tx.execute(
           s -> {
             if (db.queryForList(
@@ -122,7 +131,7 @@ WHERE owner=? AND lease_until>clock_timestamp()
                     summary,
                     owner)
                 != 1) throw new FosException(409, "TOS_LEASE_LOST");
-            return outcomes;
+            return new PollReport(ids.size(), rows.size(), outcomes);
           });
     } catch (RuntimeException e) {
       if (!preview)
@@ -137,7 +146,7 @@ WHERE owner=? AND lease_until>clock_timestamp()
             e instanceof RecapClient.RateLimited rate ? rate.seconds : 0L,
             owner);
       if (manual || preview) throw e;
-      return List.of();
+      return new PollReport(0, 0, List.of());
     }
   }
 }

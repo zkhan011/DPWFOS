@@ -162,6 +162,9 @@ CROSS JOIN operational_policy ORDER BY s.event_time DESC LIMIT 100
       flash.addFlashAttribute(
           "notice",
           switch (ex.code) {
+            case "TOS_HEADER_KEY_INVALID_OR_MISSING" ->
+                "Custom header values require FOS_TOS_HEADER_KEY. Accept and Content-Type set to"
+                    + " application/json can be saved without a key.";
             case "ENDPOINT_URL_NOT_ALLOWED" ->
                 "Check the hostname and approve the TOS host below. Use HTTPS outside the local"
                     + " profile.";
@@ -199,10 +202,13 @@ CROSS JOIN operational_policy ORDER BY s.event_time DESC LIMIT 100
 
   @PostMapping("/poll")
   @ResponseBody
-  public Object poll(@RequestParam boolean preview, Authentication auth) {
+  public Object poll(
+      @RequestParam boolean preview,
+      @RequestParam(defaultValue = "false") boolean details,
+      Authentication auth) {
     inbox.audit(
         auth.getName(), preview ? "TOS_PREVIEW" : "TOS_POLL_NOW", null, "Recap", "REQUESTED");
-    return poller.cycle(true, preview);
+    return details ? poller.report(true, preview) : poller.cycle(true, preview);
   }
 
   @PostMapping("/position")

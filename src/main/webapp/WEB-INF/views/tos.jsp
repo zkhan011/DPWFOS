@@ -1,4 +1,4 @@
-<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ page pageEncoding="UTF-8" contentType="text/html;charset=UTF-8" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <%@ include file="operations-header.jspf" %>
 <div class="page-title"><h1>TOS job orders</h1></div>
@@ -8,10 +8,10 @@
 <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}">
 <input type="hidden" name="revision" value="<c:out value='${connection.revision}'/>">
 <label>TOS polling URL<input type="text" inputmode="url" maxlength="16384" name="endpoint" value="<c:out value='${empty connection.endpoint ? defaultUrl : connection.endpoint}'/>"></label>
-<label><input type="checkbox" name="approveHost"> Approve this hostname for the TOS polling connection</label>
+<label><input type="checkbox" role="switch" name="approveHost"> Approve this hostname for the TOS polling connection</label>
 <label>HTTP headers<select name="action"><option value="auto">Keep saved headers unless replacements are entered</option><option value="replace">Replace override headers with the values below</option><option value="reset">Restore deployment URL and headers</option></select></label>
 <label>Replacement headers, one per line<textarea name="headers" rows="3" maxlength="16384" autocomplete="off" spellcheck="false" placeholder="Accept: application/json"></textarea></label>
-<p class="fine">Saved override headers: <c:out value="${empty connection.header_names ? 'None' : connection.header_names}"/>. Values are write-only. A URL override uses its own credentials.</p>
+<p class="fine">Saved override headers: <c:out value="${empty connection.header_names ? 'None' : connection.header_names}"/>. Accept: application/json and Content-Type: application/json require no encryption key. Other values are encrypted. A URL override uses its own credentials.</p>
 <button class="primary">Save polling connection</button></form></section>
 <section class="panel">
 <h2>Real TOS → FOS → real FMS</h2>
@@ -21,8 +21,8 @@
 <c:if test="${not empty missing}"><p class="notice">Review configuration for <c:out value="${missing}"/></p></c:if>
 <form method="post" class="inline-form" action="<c:url value='/admin/tos/settings'/>">
 <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}">
-<label><input type="checkbox" name="adapter" ${control.adapter_enabled ? 'checked' : ''}> Adapter</label>
-<label><input type="checkbox" name="scheduled" ${control.scheduler_enabled ? 'checked' : ''}> Schedule polling</label>
+<label><input type="checkbox" role="switch" name="adapter" ${control.adapter_enabled ? 'checked' : ''}> Adapter</label>
+<label><input type="checkbox" role="switch" name="scheduled" ${control.scheduler_enabled ? 'checked' : ''}> Schedule polling</label>
 <label>Interval in seconds<input name="interval" type="number" min="1" max="86400" value="${control.interval_seconds}" required></label>
 <button>Save settings</button></form>
 <p>${count} eligible vehicles · ${control.running ? 'Polling' : 'Idle'} · Last attempt ${control.last_attempt} · Last success ${control.last_success} · Next due ${control.next_poll}</p>

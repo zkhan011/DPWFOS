@@ -41,6 +41,7 @@ public class ConfigurationAdmin {
       }
     model.addAttribute("section", "configuration");
     model.addAttribute("groups", ConsoleSettings.GROUPS);
+    model.addAttribute("booleanKeys", ConsoleSettings.BOOLEANS);
     model.addAttribute("mappingKeys", ConsoleSettings.MAPS);
     model.addAttribute("active", active);
     model.addAttribute("saved", saved.values());

@@ -1,4 +1,4 @@
-<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ page pageEncoding="UTF-8" contentType="text/html;charset=UTF-8" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FOS · Integration console</title><link rel="stylesheet" href="<c:url value='/admin/assets/style.css'/>"></head><body>
 <aside class="sidebar"><a class="brand" href="<c:url value='/admin'/>"><span class="brand-name">DP WORLD<small>FOS Integration Console</small></span></a><p class="nav-label">WORKSPACE</p><nav><a href="<c:url value='/admin/control-center'/>">Control center</a><a class="${section == 'tos' ? 'selected' : ''}" href="<c:url value='/admin/tos'/>">TOS job orders</a><a class="${section == 'profiles' ? 'selected' : ''}" href="<c:url value='/admin/vehicle-profiles'/>">Vehicle login profiles</a><a href="<c:url value='/admin/solace'/>">Solace events</a><a href="#overview" class="selected">Simulator &amp; modules</a><a href="<c:url value='/admin/endpoints'/>">Endpoint settings</a><a href="<c:url value='/admin/messages'/>">Message history</a><a href="<c:url value='/admin/kafka'/>">Kafka logs</a><a href="#modules">Module controls</a><a href="#simulator">TOS / FMS simulator</a><a href="#uitv">UITV telemetry</a><a href="#deliveries">Delivery monitor</a><a href="<c:url value='/admin/configuration'/>" class="${section == 'configuration' ? 'selected' : ''}">Configuration</a></nav><div class="sidebar-bottom"><span class="dot"></span> Operations workspace<p>FMS ↔ FOS ↔ TOS</p></div></aside>
@@ -20,7 +20,7 @@
 <form id="fms-settings"><label>FMS behavior<select id="fms-mode"><option value="SIMULATED">Simulated FMS</option><option value="REAL">Real FMS</option></select></label>
 <label>Real FMS job endpoint<input id="fms-url" type="url" maxlength="1000" placeholder="http://fms-host:8080/api/v1/vehicle_job"></label>
 <p class="fine">Enter the complete job URL. Its hostname must be in FOS_SIMULATOR_FMS_HOSTS. Optional bearer credentials are configured on the server.</p>
-<label><input id="fms-idempotency" type="checkbox"> Real FMS confirms deduplication by message ID</label>
+<label><input id="fms-idempotency" type="checkbox" role="switch"> Real FMS confirms deduplication by message ID</label>
 <button class="primary" type="submit">Save FMS settings</button><button type="button" id="reload-fms-settings">Reload saved settings</button><p id="route-summary" class="fine"></p></form>
 <div><h3>Vehicle login status</h3><label>Logged-in vehicle<select id="live-vehicle"><option value="">Waiting for logins…</option></select></label>
 <button type="button" id="apply-vehicle">Apply vehicle to draft</button>

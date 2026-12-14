@@ -1,4 +1,4 @@
-<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ page pageEncoding="UTF-8" contentType="text/html;charset=UTF-8" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <%@ include file="operations-header.jspf" %>
 <div class="page-title"><div><p class="eyebrow">EVENT STREAM</p><h1>Kafka message logs</h1><p class="muted">Durable records consumed by FOS, including rejected messages.</p></div></div>
