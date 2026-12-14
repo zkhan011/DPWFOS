@@ -198,6 +198,26 @@ class JobFlowIT {
     tx.executeWithoutResult(
         t -> connection.save("https://new.example/Listing", "replace", "", 1, "admin"));
     assertNull(connection.snapshot().headers().get("Authorization"));
+
+    var withoutKey = new PollConnection(db, rules, endpoints, inbox, "");
+    String url = "https://new.example/Listing";
+    tx.executeWithoutResult(
+        t ->
+            withoutKey.save(
+                url,
+                "auto",
+                "accept: application/json\r\nContent-Type: application/json",
+                2,
+                "admin"));
+    assertEquals("application/json", withoutKey.snapshot().headers().get("Content-Type"));
+    assertEquals("application/json", withoutKey.snapshot().headers().get("Accept"));
+    assertThrows(
+        FosException.class,
+        () -> withoutKey.save(url, "replace", "Authorization: Bearer private", 3, "admin"));
+    assertThrows(
+        FosException.class,
+        () -> withoutKey.save(url, "replace", "Accept: custom-value", 3, "admin"));
+    assertEquals(2, withoutKey.snapshot().headers().size());
   }
 
   @AfterEach

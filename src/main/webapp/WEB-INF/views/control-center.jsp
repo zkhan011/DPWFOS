@@ -1,4 +1,4 @@
-<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ page pageEncoding="UTF-8" contentType="text/html;charset=UTF-8" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <%@ include file="operations-header.jspf" %>
 <div class="page-title"><div><p class="eyebrow">FLEET OPERATIONS SERVICES</p><h1>Integration control center</h1><p class="muted">Monitor event ingestion, vehicle availability and delivery recovery.</p></div><a class="button" href="<c:url value='/admin/control-center'/>">Refresh status</a></div>

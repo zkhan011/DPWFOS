@@ -53,14 +53,15 @@ class PollConnection {
   Request snapshot() {
     var row =
         db.queryForMap(
-            "SELECT endpoint,approved_host,encrypted_headers FROM tos_connection WHERE id=1");
+            "SELECT endpoint,approved_host,header_names,encrypted_headers FROM tos_connection WHERE"
+                + " id=1");
     String url = (String) row.get("endpoint");
     if (url == null) return deployment(rules, endpoints);
     url = validate(url, (String) row.get("approved_host"));
     byte[] blob = (byte[]) row.get("encrypted_headers");
     var headers =
         blob == null
-            ? new TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER)
+            ? jsonHeaders((String) row.get("header_names"))
             : parse(new String(crypt(false, url, blob), StandardCharsets.UTF_8));
     headers.putIfAbsent("Accept", "application/json");
     return new Request(url, headers);
@@ -73,6 +74,22 @@ class PollConnection {
     if (rules.bearerToken() != null && !rules.bearerToken().isBlank())
       headers.put("Authorization", "Bearer " + rules.bearerToken());
     return new Request(endpoints.validate(rules.endpoint()), headers);
+  }
+
+  private static boolean jsonHeaderName(String name) {
+    return "Accept".equalsIgnoreCase(name) || "Content-Type".equalsIgnoreCase(name);
+  }
+
+  // With no ciphertext, only these two names can represent the fixed public JSON media type.
+  private static TreeMap<String, String> jsonHeaders(String names) {
+    var headers = new TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER);
+    if (names != null && !names.isBlank()) {
+      for (String name : names.split(", ")) {
+        if (!jsonHeaderName(name)) throw new FosException(409, "TOS_SAVED_HEADERS_INVALID");
+        headers.put(name, "application/json");
+      }
+    }
+    return headers;
   }
 
   static TreeMap<String, String> parse(String lines) {
@@ -196,7 +213,8 @@ class PollConnection {
       } else if ("replace".equals(action)) {
         var headers = parse(lines);
         names = String.join(", ", headers.keySet());
-        if (!headers.isEmpty())
+        if (!headers.entrySet().stream()
+            .allMatch(h -> jsonHeaderName(h.getKey()) && "application/json".equals(h.getValue())))
           encrypted = crypt(true, url, lines.getBytes(StandardCharsets.UTF_8));
       } else throw new FosException(400, "INVALID_CONNECTION_ACTION");
     }

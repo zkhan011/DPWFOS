@@ -1,4 +1,4 @@
-<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ page pageEncoding="UTF-8" contentType="text/html;charset=UTF-8" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <%@ include file="operations-header.jspf" %>
 <div class="page-title"><div><p class="eyebrow">MESSAGE EXPLORER</p><h1>Message history</h1><p class="muted">Follow accepted messages from ingress through receiver responses.</p></div></div>

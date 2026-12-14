@@ -1,4 +1,4 @@
-<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ page pageEncoding="UTF-8" contentType="text/html;charset=UTF-8" %>
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <%@ include file="operations-header.jspf" %>
 <div class="page-title"><div><p class="eyebrow">FMS / TOS → SOLACE → FOS</p><h1>Solace events</h1><p class="muted">Durable consumption with acknowledgment after database commit.</p></div><span class="pill"><c:out value="${solace.state}"/></span></div>

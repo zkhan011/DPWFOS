@@ -16,6 +16,21 @@ import org.springframework.core.env.*;
 public final class ConsoleSettings implements EnvironmentPostProcessor, Ordered {
   public static final String SOURCE = "fosConsoleSettings";
   public static final Map<String, List<String>> GROUPS = new LinkedHashMap<>();
+  public static final Set<String> BOOLEANS =
+      Set.of(
+          "fos.tos.enabled",
+          "fos.tos.dispatch-enabled",
+          "fos.tos.unpaged-confirmed",
+          "fos.tos.cancellation-approved",
+          "fos.kafka.enabled",
+          "fos.solace.enabled",
+          "fos.solace.status-queues.enabled",
+          "fos.solace.status-queues.legacy-enabled",
+          "fos.simulator.available",
+          "fos.uitv.available",
+          "fos.uitv.tls",
+          "fos.workers.enabled",
+          "fos.retention.enabled");
   public static final Set<String> MAPS =
       Set.of(
           "fos.tos.twin-flags",

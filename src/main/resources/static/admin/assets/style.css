@@ -44,3 +44,16 @@ input[type=checkbox]{display:inline-block;width:auto;accent-color:var(--teal);ma
 .flow{flex-wrap:wrap}.module-grid,.stats{grid-template-columns:1fr}.panel{padding:16px}
 .detail-grid dd,.connection-strip>*{min-width:0}header{height:auto;min-height:56px;gap:8px;flex-wrap:wrap}
 .nav-label{margin:14px 0 4px}.sidebar-bottom{display:none}}
+.toggle-group {border:0;padding:0;margin:1rem 0}
+.toggle-group legend {font-weight:600;margin-bottom:.35rem}
+.panel .toggle-group label {display:inline-block;width:auto;margin:0}
+.toggle-group input[type=radio] {position:absolute;opacity:0;width:1px;height:1px}
+.toggle-group label span {display:inline-block;padding:.4rem .85rem;border:1px solid #757087;border-radius:.35rem;cursor:pointer}
+.toggle-group input:checked + span {background:#4736a1;color:white;border-color:#4736a1}
+.toggle-group input:focus-visible + span {outline:3px solid #7853cc;outline-offset:2px}
+.toggle-group small {display:block;margin-top:.3rem}
+input[type=checkbox][role=switch] {appearance:none;display:inline-block;width:2.5rem;height:1.4rem;min-width:2.5rem;padding:2px;border:1px solid #696579;border-radius:1rem;background:#696579;vertical-align:middle;cursor:pointer}
+input[type=checkbox][role=switch]::before {content:"";display:block;width:1rem;height:1rem;background:white;border-radius:50%}
+input[type=checkbox][role=switch]:checked {background:#4736a1}
+input[type=checkbox][role=switch]:checked::before {transform:translateX(1.05rem)}
+@media(forced-colors:active){input[type=checkbox][role=switch]{appearance:auto}.toggle-group input:checked + span{outline:2px solid Highlight}}
