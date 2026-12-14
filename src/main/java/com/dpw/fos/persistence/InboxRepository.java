@@ -105,12 +105,43 @@ VALUES(?,?,?,?,?,?,?,?,?::jsonb,?,?::jsonb,'development-v1') ON CONFLICT(source,
         v.json().path("currentPos").textValue());
   }
 
-  private void recordSession(UUID id, Validated v, String origin) {
-    // Serialize login/logout and console dispatch checks for the same vehicle.
+  private void lockSession(String origin, String vehicle) {
     db.queryForObject(
         "SELECT pg_advisory_xact_lock(hashtextextended(?,0)) IS NULL",
         Boolean.class,
-        "session:" + origin + ":" + v.vehicleId());
+        "session:" + origin + ":" + vehicle);
+  }
+
+  // Call inside the inbox or broker transaction. The admin update takes the same lock.
+  public String realSessionDenial(Validated v) {
+    lockSession("REAL", v.vehicleId());
+    String operator = v.json().path("userId").asText();
+    if (!Boolean.TRUE.equals(
+        db.queryForObject(
+            "SELECT EXISTS(SELECT 1 FROM fms_vehicle_profile WHERE vehicle_id=? AND user_id=? AND"
+                + " enabled)",
+            Boolean.class,
+            v.vehicleId(),
+            operator))) return "FMS_VEHICLE_USER_NOT_ALLOWED";
+    if ("OUT".equals(v.json().path("action").asText())
+        && Boolean.TRUE.equals(
+            db.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM vehicle_session WHERE origin='REAL' AND vehicle_id=?"
+                    + " AND action='IN' AND user_id<>? AND event_time<=?)",
+                Boolean.class,
+                v.vehicleId(),
+                operator,
+                v.time()))) return "FMS_SESSION_USER_MISMATCH";
+    return null;
+  }
+
+  private void recordSession(UUID id, Validated v, String origin) {
+    if ("REAL".equals(origin)) {
+      String denial = realSessionDenial(v);
+      if (denial != null) throw new FosException(403, denial);
+    } else {
+      lockSession(origin, v.vehicleId());
+    }
     String action = v.json().path("action").asText();
     String user = v.json().path("userId").asText(), name = v.json().path("userName").asText();
     db.update(

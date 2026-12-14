@@ -44,6 +44,11 @@ class DurableFlowIT {
     db.update(
         "UPDATE operational_policy SET"
             + " session_ttl_seconds=43200,job_wait_seconds=86400,revision=0");
+    for (String vehicle : List.of("T501", "TRUCK-SESSION"))
+      db.update(
+          "INSERT INTO fms_vehicle_profile(vehicle_id,user_id,enabled,updated_by)"
+              + " VALUES(?,'operator123',true,'test') ON CONFLICT DO NOTHING",
+          vehicle);
     tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
     inbox = new InboxRepository(db, tx);
     deliveries = new DeliveryRepository(db, tx, TestProperties.create());

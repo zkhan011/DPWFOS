@@ -22,3 +22,25 @@
 :root{--navy:#11253b;--paper:#f4f7fb;--teal:#116b70;--line:#dfe6ee;--muted:#5e7287;--ink:#182d43}
 .sidebar{background:linear-gradient(165deg,#11253b,#193b4c);box-shadow:3px 0 18px #1026370a}.sidebar nav a{transition:background .15s}.brand-mark{background:#30a597}.panel{box-shadow:0 3px 14px #15334804}.page-title h1{font-size:30px;letter-spacing:-.8px}.stats article{border-top:3px solid #58aaa4}.stats .attention-card{border-top-color:#dc9c45}.stats strong{font-size:28px}.connection-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;padding:22px;border:1px solid var(--line);border-radius:12px;background:#edf3f8;margin-bottom:24px}.connection-strip strong,.connection-strip small{display:block;overflow-wrap:anywhere}.connection-strip strong{font-size:15px;margin:5px 0}.connection-strip small,.connection-strip span{font-size:11px;color:var(--muted)}.quick-links{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:26px}.quick-links a{padding:22px;background:white;border:1px solid var(--line);border-radius:10px}.quick-links strong,.quick-links span{display:block}.quick-links span{font-size:12px;color:var(--muted);margin-top:7px}.quick-links a:hover{border-color:#328b8b}.cell-sub{display:block;color:var(--muted);margin-top:4px}.warning{background:#fff7e8;border-color:#eed7ad;color:#78551e}.state-CLOSED{background:#e8edf3;color:#516275}tbody tr:hover{background:#f8fbfd}.panel h2{margin-bottom:8px}.panel form{margin-top:18px}.panel .filter-grid{margin-top:0}.detail-grid{font-size:13px}summary{margin-top:8px}button.primary{box-shadow:0 2px 6px #116b7020}
 @media(max-width:900px){.connection-strip,.quick-links{grid-template-columns:1fr}.page-title{align-items:flex-start;gap:16px}.page-title h1{font-size:25px}}
+
+/* DP World operations workspace */
+:root{--navy:#161641;--paper:#f6f6fb;--ink:#1a1a39;--muted:#54556e;--teal:#4736a1;--line:#deddec}
+.sidebar{overflow-y:auto;background:linear-gradient(170deg,#14143e 30%,#282454 100%);border-top:5px solid #6bcaba}
+.brand-name,.login-brand{font-size:24px;letter-spacing:-.06em;font-weight:800;line-height:1.2}
+.brand-name small{margin-top:6px;text-transform:none;color:#d2cfea;font-size:11px;letter-spacing:.06em}
+.login-brand{margin-bottom:24px;color:var(--navy);border-left:5px solid #56bcae;padding-left:12px}
+.sidebar nav a{color:#efedf9;padding:9px 12px}.sidebar nav a:hover,.sidebar nav .selected{background:#3c3468;box-shadow:inset 3px 0 #69cdbc}
+.sidebar-bottom{padding-top:18px}.panel{border-radius:9px}.stats article{border-top-color:#6048b5}
+button.primary,.button.primary{background:#4736a1;border-color:#4736a1;color:white}
+button:disabled{opacity:.55;cursor:not-allowed}button:disabled:hover{filter:none}
+:focus-visible{outline:3px solid #7853cc;outline-offset:3px}
+input[type=checkbox]{display:inline-block;width:auto;accent-color:var(--teal);margin-right:.4rem}
+.inline-form,.section-title,.page-title{flex-wrap:wrap}.module-grid>*,.quick-links>*,.workspace,main{min-width:0}
+.panel p,.panel dd,.notice{overflow-wrap:anywhere}.panel form label{max-width:100%}
+.panel form input,.panel form select,.panel form textarea{max-width:100%}
+.panel td form{margin:0}#poll-output:empty,#mapped-job:empty{display:none}
+@media(max-width:700px){.sidebar{overflow:visible}.sidebar nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.inline-form,.filter-grid{align-items:stretch}.inline-form label,.filter-grid label{min-width:0;width:100%}
+.flow{flex-wrap:wrap}.module-grid,.stats{grid-template-columns:1fr}.panel{padding:16px}
+.detail-grid dd,.connection-strip>*{min-width:0}header{height:auto;min-height:56px;gap:8px;flex-wrap:wrap}
+.nav-label{margin:14px 0 4px}.sidebar-bottom{display:none}}

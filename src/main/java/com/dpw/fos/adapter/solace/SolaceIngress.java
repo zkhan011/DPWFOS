@@ -100,7 +100,10 @@ public class SolaceIngress {
                     validated.msgId());
             if (!prior.isEmpty() && !validated.hash().equals(prior.getFirst().get("payload_hash")))
               result = "IDENTITY_CONFLICT";
-            else receipt = inbox.accept(messageType, validated, metadata(queue, topic)).receiptId();
+            else if (prior.isEmpty() && messageType == MessageType.LOGIN_LOGOUT)
+              result = inbox.realSessionDenial(validated);
+            if (result == null)
+              receipt = inbox.accept(messageType, validated, metadata(queue, topic)).receiptId();
           }
           db.update(
               """
