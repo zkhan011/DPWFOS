@@ -91,6 +91,17 @@ class SimulatorConsoleIT {
         SimulationPayloads.create(mapper, "vehicle-login-logout", "REAL-LOGIN", "TRUCK-1", "");
     var validated = validator.validate(MessageType.LOGIN_LOGOUT, mapper.writeValueAsBytes(login));
     inbox.accept(MessageType.LOGIN_LOGOUT, validated, "{\"transport\":\"HTTP\"}");
+    assertEquals(
+        "FRESH_REAL_POSITION_REQUIRED",
+        assertThrows(FosException.class, () -> console.dispatch(job.toString(), "REAL", 1, "test"))
+            .code);
+    env.setProperty("fos.tos.locations[QC01]", job.at("/jobDetails/0/fromPosition").toString());
+    var position = SimulationPayloads.create(mapper, "vehicle-status", "REAL-POS", "TRUCK-1", "");
+    position.put("currentPos", "QC01");
+    inbox.accept(
+        MessageType.VEHICLE_STATUS,
+        validator.validate(MessageType.VEHICLE_STATUS, mapper.writeValueAsBytes(position)),
+        "{}");
     var receipt = console.dispatch(job.toString(), "REAL", 1, "test");
     assertEquals(
         receipt.receiptId(), console.dispatch(job.toString(), "REAL", 1, "test").receiptId());

@@ -120,6 +120,26 @@ class ReceiverClientTest {
   }
 
   @Test
+  void businessRejectionAndAmbiguousResponseTypes() {
+    status = 200;
+    response =
+        """
+        {"msgId":"A","code":"1001","message":"rejected","data":{}}
+        """;
+    assertEquals("BUSINESS_REJECTED", client(true).send(work()).state());
+    for (var invalid :
+        List.of(
+            "{\"msgId\":\"A\",\"code\":0}",
+            "{\"msgId\":\"A\",\"code\":\"0\",\"message\":3}",
+            "{\"msgId\":\"A\",\"code\":\"0\",\"data\":[]}",
+            "{\"msgId\":\"A\",\"code\":\"0\",\"code\":\"0\"}",
+            "{\"msgId\":\"A\",\"code\":\"0\"} {}")) {
+      response = invalid;
+      assertEquals("UNKNOWN", client(true).send(work()).state());
+    }
+  }
+
+  @Test
   void serverErrorRequiresDedupForAutomaticRetry() {
     status = 503;
     response = "unavailable";

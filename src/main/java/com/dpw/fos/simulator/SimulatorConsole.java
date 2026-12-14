@@ -55,7 +55,7 @@ public class SimulatorConsole {
       throw new FosException(409, "SIMULATOR_UNAVAILABLE");
   }
 
-  private void active() {
+  public void active() {
     available();
     if (!modules.enabled("simulator")) throw new FosException(409, "SIMULATOR_DISABLED");
   }
@@ -71,6 +71,8 @@ public class SimulatorConsole {
     available();
     if (!Set.of("REAL", "SIMULATED").contains(mode)) throw new FosException(400, "INVALID_MODE");
     String destination = url == null ? "" : url.trim();
+    if (mode.equals("REAL") && env.matchesProfiles("tos-demo"))
+      throw new FosException(409, "DEMO_REQUIRES_MOCK_FMS");
     if (mode.equals("REAL") || !destination.isEmpty()) validateUrl(destination);
     tx.executeWithoutResult(
         s -> {
@@ -153,18 +155,20 @@ public class SimulatorConsole {
 
   public Object validate(String payload) {
     available();
-    var v = validator.validate(MessageType.VEHICLE_JOB, payload.getBytes(StandardCharsets.UTF_8));
+    var v = validator.validateAssignment(payload.getBytes(StandardCharsets.UTF_8));
     return Map.of("valid", true, "vehicleId", v.vehicleId(), "msgId", v.msgId());
   }
 
   public InboxRepository.Receipt dispatch(
       String payload, String expectedMode, long revision, String actor) {
     active();
-    var v = validator.validate(MessageType.VEHICLE_JOB, payload.getBytes(StandardCharsets.UTF_8));
+    var v = validator.validateAssignment(payload.getBytes(StandardCharsets.UTF_8));
     return tx.execute(
         s -> {
           var config = db.queryForMap("SELECT * FROM simulator_console WHERE id=1 FOR SHARE");
           String mode = (String) config.get("mode");
+          if (mode.equals("REAL") && env.matchesProfiles("tos-demo"))
+            throw new FosException(409, "DEMO_REQUIRES_MOCK_FMS");
           if (!mode.equals(expectedMode)
               || ((Number) config.get("revision")).longValue() != revision)
             throw new FosException(409, "SETTINGS_CHANGED_REFRESH");
@@ -188,6 +192,40 @@ public class SimulatorConsole {
                   mode,
                   v.vehicleId());
           if (!Boolean.TRUE.equals(loggedIn)) throw new FosException(409, "VEHICLE_NOT_LOGGED_IN");
+          String positionKey = null;
+          int fresh = env.getProperty("fos.tos.fresh-seconds", Integer.class, 30);
+          if (mode.equals("REAL") && v.json().path("jobState").asText().equals("DISPATCH")) {
+
+            var positions =
+                db.queryForList(
+                    """
+SELECT current_pos FROM tos_vehicle_position WHERE origin='REAL' AND vehicle_id=?
+AND event_time BETWEEN clock_timestamp()-?*interval '1 second' AND clock_timestamp()
+""",
+                    String.class,
+                    v.vehicleId(),
+                    fresh);
+            if (positions.isEmpty() || positions.getFirst() == null)
+              throw new FosException(409, "FRESH_REAL_POSITION_REQUIRED");
+            var locations =
+                org.springframework.boot.context.properties.bind.Binder.get(env)
+                    .bind(
+                        "fos.tos.locations",
+                        org.springframework.boot.context.properties.bind.Bindable.mapOf(
+                            String.class, String.class))
+                    .orElse(Map.of());
+            positionKey = positions.getFirst();
+            String expected = locations.get(positionKey);
+            if (expected == null) throw new FosException(409, "UNMAPPED_REAL_POSITION");
+            try {
+              var mapped = mapper.readTree(expected);
+              for (var detail : v.json().get("jobDetails"))
+                if (!mapped.equals(detail.get("fromPosition")))
+                  throw new FosException(409, "jobDetails.fromPosition: real position mismatch");
+            } catch (java.io.IOException ex) {
+              throw new FosException(409, "INVALID_POSITION_CONFIGURATION");
+            }
+          }
           // Refuse reusing an identity for another destination, including ordinary API jobs.
           var prior =
               db.queryForList(
@@ -210,9 +248,54 @@ public class SimulatorConsole {
               url,
               mode.equals("SIMULATED") || Boolean.TRUE.equals(config.get("idempotency_confirmed")),
               actor);
+          if (positionKey != null)
+            db.update(
+                "INSERT INTO tos_dispatch_position VALUES(?,?,?) ON CONFLICT DO NOTHING",
+                receipt.receiptId(),
+                positionKey,
+                fresh);
           inbox.audit(
               actor, "SIMULATOR_DISPATCH", receipt.receiptId(), mode + ": " + url, "ACCEPTED");
           return receipt;
+        });
+  }
+
+  public String mockResponse(String msgId) {
+    var rows =
+        db.queryForList(
+            """
+            SELECT s.mock_response FROM simulator_dispatch s JOIN message_inbox i USING(receipt_id)
+            WHERE s.mode='SIMULATED' AND i.msg_id=? AND i.message_type='VEHICLE_JOB'
+            """,
+            String.class,
+            msgId);
+    return rows.isEmpty() ? "DEFAULT" : rows.getFirst();
+  }
+
+  public void status(String vehicle, String currentPos, String actor) {
+    active();
+    if (!vehicle.startsWith("SIM-") || currentPos.isBlank())
+      throw new FosException(400, "INVALID_SIMULATED_STATUS");
+    tx.executeWithoutResult(
+        s -> {
+          if (!"SIMULATED"
+              .equals(
+                  db.queryForObject(
+                      "SELECT mode FROM simulator_console WHERE id=1 FOR SHARE", String.class)))
+            throw new FosException(409, "REAL_MODE_REQUIRES_REAL_FMS_EVENTS");
+          try {
+            var body =
+                SimulationPayloads.create(
+                    mapper, "vehicle-status", "SIM-STATUS-" + UUID.randomUUID(), vehicle, "");
+            body.put("currentPos", currentPos);
+            InboxRepository.recordPosition(
+                db,
+                "SIMULATED",
+                validator.validate(MessageType.VEHICLE_STATUS, mapper.writeValueAsBytes(body)));
+            inbox.audit(actor, "SIMULATOR_STATUS", null, vehicle, "ACCEPTED");
+          } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+          }
         });
   }
 

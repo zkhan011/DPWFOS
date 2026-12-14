@@ -180,6 +180,35 @@ public class SimulatorPlugin {
         reply(exchange, 400, id, "SIMULATED_IDS_REQUIRED");
         return;
       }
+      if (path.equals("/vehicle-job")) {
+        String scenario = console.mockResponse(id);
+        if (scenario != null && !"DEFAULT".equals(scenario)) {
+          switch (scenario) {
+            case "REJECT" -> reply(exchange, 200, id, "1001");
+            case "202", "429", "500" -> reply(exchange, Integer.parseInt(scenario), id, "0");
+            case "MISMATCH" -> reply(exchange, 200, id + "-wrong", "0");
+            case "MALFORMED" -> {
+              exchange.sendResponseHeaders(200, 1);
+              exchange.getResponseBody().write('{');
+            }
+            case "TIMEOUT" -> {
+              Thread.sleep(
+                  env.getProperty("fos.request-timeout", Duration.class, Duration.ofSeconds(10))
+                      .plusSeconds(1));
+              reply(exchange, 200, id, "0");
+            }
+            case "DUPLICATE" -> {
+              synchronized (this) {
+                seen.putIfAbsent(path + ":" + id, body.deepCopy());
+              }
+              event("Duplicate receipt", id, "ALREADY_ACCEPTED");
+              reply(exchange, 200, id, "0");
+            }
+            default -> reply(exchange, 200, id, "0");
+          }
+          return;
+        }
+      }
       boolean reject = id.startsWith("SIM-REJECT-") && path.equals("/vehicle-job");
       String key = path + ":" + id;
       synchronized (this) {
@@ -196,7 +225,9 @@ public class SimulatorPlugin {
           reply(exchange, 429, id, "SIMULATOR_CAPACITY");
           return;
         }
-        if (path.equals("/vehicle-job") && !reject) {
+        if (path.equals("/vehicle-job")
+            && !reject
+            && env.getProperty("fos.kafka.enabled", Boolean.class, true)) {
           try {
             jobs.submit(() -> respond(body));
           } catch (RejectedExecutionException e) {

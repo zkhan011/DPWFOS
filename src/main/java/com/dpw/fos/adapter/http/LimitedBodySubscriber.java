@@ -7,13 +7,13 @@ import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.Flow.Subscription;
 
-final class LimitedBodySubscriber implements HttpResponse.BodySubscriber<byte[]> {
+public final class LimitedBodySubscriber implements HttpResponse.BodySubscriber<byte[]> {
   private final int max;
   private final ByteArrayOutputStream out = new ByteArrayOutputStream();
   private final CompletableFuture<byte[]> result = new CompletableFuture<>();
   private Subscription subscription;
 
-  LimitedBodySubscriber(int max) {
+  public LimitedBodySubscriber(int max) {
     this.max = max;
   }
 

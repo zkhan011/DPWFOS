@@ -26,7 +26,7 @@ class SimulatorConsoleTest {
   Map<String, Object> config;
 
   @BeforeEach
-  void setup() {
+  void setup() throws Exception {
     db = mock(JdbcTemplate.class);
     tx = mock(TransactionTemplate.class);
     inbox = mock(InboxRepository.class);
@@ -41,6 +41,12 @@ class SimulatorConsoleTest {
         new MockEnvironment()
             .withProperty("fos.simulator.real-fms-allowed-hosts", "localhost,fms.example.test");
     env.setActiveProfiles("local");
+    env.setProperty(
+        "fos.tos.locations[TEST]",
+        mapper.readTree(payload()).at("/jobDetails/0/fromPosition").toString());
+    when(db.queryForList(
+            contains("tos_vehicle_position"), eq(String.class), eq("REAL-TRUCK-1"), eq(30)))
+        .thenReturn(List.of("TEST"));
     console =
         new SimulatorConsole(
             db,

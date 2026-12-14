@@ -247,6 +247,17 @@ class AdminPagesTest {
   }
 
   @Test
+  void tosScreenRequiresAdminAndCsrf() throws Exception {
+    assertEquals(302, get("/admin/tos").statusCode());
+    signIn();
+    var result = get("/admin/tos");
+    assertEquals(200, result.statusCode());
+    assertTrue(result.body().contains("Preview TOS Jobs"));
+    assertEquals(403, post("/admin/tos/poll", "preview=false").statusCode());
+    assertEquals(403, post("/admin/tos/simulate", "payload={}").statusCode());
+  }
+
+  @Test
   void controlCenterAndSolacePagesRenderAndRecoveryRequiresCsrf() throws Exception {
     assertEquals(302, get("/admin/control-center").statusCode());
     String token = signIn();

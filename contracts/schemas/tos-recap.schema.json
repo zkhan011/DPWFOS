@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["recapObjs"],
+  "properties": {
+    "recapObjs": {
+      "type": "object",
+      "required": ["recapObj"],
+      "properties": {
+        "recapObj": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["che_carry", "move_type", "container_number", "container_type"],
+            "anyOf": [{"required":["mi_status_code"]},{"required":["mis_status_code"]}],
+            "properties": {
+              "che_carry": {"type":"string","pattern":"^[A-Za-z0-9_-]{1,128}$"},
+              "container_number":{"type":"string","minLength":1},
+              "move_type":{"type":"string"},
+              "mi_status_code":{"type":["string","integer"]},
+              "mis_status_code":{"type":["string","integer"]},
+              "gross_weight_in_mt":{"type":["number","string","null"]}
+            }
+          }
+        }
+      }
+    }
+  }
+}
