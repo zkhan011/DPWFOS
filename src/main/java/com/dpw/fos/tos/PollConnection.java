@@ -46,14 +46,17 @@ class PollConnection {
   }
 
   Map<String, Object> view() {
-    return db.queryForMap("SELECT endpoint,header_names,revision FROM tos_connection WHERE id=1");
+    return db.queryForMap(
+        "SELECT endpoint,approved_host,header_names,revision FROM tos_connection WHERE id=1");
   }
 
   Request snapshot() {
-    var row = db.queryForMap("SELECT endpoint,encrypted_headers FROM tos_connection WHERE id=1");
+    var row =
+        db.queryForMap(
+            "SELECT endpoint,approved_host,encrypted_headers FROM tos_connection WHERE id=1");
     String url = (String) row.get("endpoint");
     if (url == null) return deployment(rules, endpoints);
-    url = endpoints.validate(url);
+    url = validate(url, (String) row.get("approved_host"));
     byte[] blob = (byte[]) row.get("encrypted_headers");
     var headers =
         blob == null
@@ -130,15 +133,60 @@ class PollConnection {
     }
   }
 
+  private String validate(String url, String approvedHost) {
+    return approvedHost == null
+        ? endpoints.validate(url)
+        : endpoints.validatePollingDestination(url, approvedHost);
+  }
+
+  static String listingBase(String input) {
+    String text = input.strip();
+    if (text.isEmpty()) throw new FosException(400, "TOS_ENDPOINT_REQUIRED");
+    if (text.contains("#")) throw new FosException(400, "REMOVE_URL_FRAGMENT");
+    int query = text.indexOf('?');
+    if (query < 0) return text;
+    for (String part : text.substring(query + 1).split("&")) {
+      if (part.isEmpty()) continue;
+      String name = part.split("=", 2)[0];
+      if (!Set.of("entityType", "displayColumns", "conditions", "Accept", "Content-Type")
+          .contains(name)) throw new FosException(400, "USE_BASE_URL_OR_RECAP_QUERY");
+    }
+    return text.substring(0, query);
+  }
+
   @Transactional
   public void save(String endpoint, String action, String lines, long revision, String actor) {
+    save(endpoint, action, lines, revision, actor, false);
+  }
+
+  @Transactional
+  public void save(
+      String endpoint,
+      String action,
+      String lines,
+      long revision,
+      String actor,
+      boolean approveHost) {
     var current = db.queryForMap("SELECT * FROM tos_connection WHERE id=1 FOR UPDATE");
     if (((Number) current.get("revision")).longValue() != revision)
       throw new FosException(409, "SETTINGS_CHANGED_REFRESH");
     String url = null, names = "";
     byte[] encrypted = null;
+    String approvedHost = null;
     if (!"reset".equals(action)) {
-      url = endpoints.validate(endpoint.strip());
+      String base = listingBase(endpoint);
+      java.net.URI uri;
+      try {
+        uri = java.net.URI.create(base);
+      } catch (IllegalArgumentException ex) {
+        throw new FosException(400, "INVALID_TOS_URL");
+      }
+      if (approveHost
+          || (uri.getHost() != null
+              && uri.getHost().equalsIgnoreCase((String) current.get("approved_host"))))
+        approvedHost = uri.getHost();
+      url = validate(base, approvedHost);
+      if ("auto".equals(action)) action = lines.isBlank() ? "keep" : "replace";
       if ("keep".equals(action)) {
         if (!lines.isBlank()) throw new FosException(400, "SELECT_REPLACE_HEADERS");
         if (!url.equals(current.get("endpoint")) && current.get("encrypted_headers") != null)
@@ -154,8 +202,10 @@ class PollConnection {
     }
     db.update(
         "UPDATE tos_connection SET"
-            + " endpoint=?,header_names=?,encrypted_headers=?,revision=revision+1 WHERE id=1",
+            + " endpoint=?,approved_host=?,header_names=?,encrypted_headers=?,revision=revision+1"
+            + " WHERE id=1",
         url,
+        approvedHost,
         names,
         encrypted);
     inbox.audit(actor, "TOS_CONNECTION", null, action, "OK");

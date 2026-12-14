@@ -6,3 +6,6 @@ target/
 *.jks
 *.pem
 logs/
+/config/fos-console.json
+/config/fos-console.json.lock
+/config/.fos-console-*.tmp

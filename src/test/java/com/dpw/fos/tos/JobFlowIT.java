@@ -169,11 +169,12 @@ class JobFlowIT {
     tx.executeWithoutResult(
         t ->
             connection.save(
-                "https://tos.example/Listing",
-                "replace",
+                "https://tos.example/Listing?entityType=UnitVO&conditions=che_carry|EQ|OLD",
+                "auto",
                 "Authorization: Bearer test-value\nX-Terminal: T2",
                 0,
                 "admin"));
+    assertEquals("https://tos.example/Listing", connection.snapshot().endpoint());
     assertEquals("Bearer test-value", connection.snapshot().headers().get("Authorization"));
     assertFalse(connection.view().toString().contains("test-value"));
     assertEquals(
