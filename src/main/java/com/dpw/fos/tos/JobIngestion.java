@@ -110,6 +110,12 @@ class JobIngestion {
       SourceRow row = new SourceRow(n);
       try {
         if (!n.isObject()) throw new Hold("recapObjs.recapObj[]: expected object");
+        if (r.assignmentField() == null && RecapPickup.matches(row)) {
+          groups.computeIfAbsent(RecapPickup.key(row), k -> new ArrayList<>()).add(row);
+          continue;
+        }
+        if ("truck_mission_order".equals(r.assignmentField()))
+          throw new Hold("truck_mission_order is a sequence, not a unique assignment ID");
         if (r.assignmentField() == null
             || r.assignmentField().equals("container_number")
             || r.assignmentField().equals("che_carry"))
@@ -169,11 +175,13 @@ class JobIngestion {
     String type = first.require("move_type");
     if (!Set.of("LOAD", "DSCH", "YARD").contains(type))
       throw new Hold("move_type: unsupported " + type);
-    if (r.revisionField() == null) throw new Hold("revision-field: approved source time required");
-    if (r.priorityField() == null) throw new Hold("priority-field: confirmed priority required");
-    var revision = first.revision(r.revisionField());
+    boolean pickup = r.assignmentField() == null;
+    if (pickup && rows.size() != 1) throw new Hold("Conflicting LOAD rows for the same visit and container");
+    if (!pickup && r.revisionField() == null) throw new Hold("revision-field: approved source time required");
+    if (!pickup && r.priorityField() == null) throw new Hold("priority-field: confirmed priority required");
+    var revision = pickup ? RecapPickup.revision(first) : first.revision(r.revisionField());
     for (var row : rows)
-      if (!row.revision(r.revisionField()).isEqual(revision))
+      if (!pickup && !row.revision(r.revisionField()).isEqual(revision))
         throw new Hold("source revision: inconsistent group");
     if (!preview)
       db.queryForObject(
@@ -203,17 +211,40 @@ class JobIngestion {
             route.positionOrigin(),
             vehicle,
             r.freshSeconds());
-    if (positions.isEmpty())
-      throw new Hold("REAL".equals(route.positionOrigin())
-          ? "No usable position. Confirm the vehicle location in TOS job orders."
-          : "VehicleStatus.currentPos: missing or stale");
-    var m = mapper.map(rows, mapper.current(positions.getFirst()));
-    var business = m.business();
     var source = preview ? rows.stream().map(SourceRow::raw).toList() : null;
-    var mapping = preview ? Map.of(
+    String position = positions.isEmpty() ? null : positions.getFirst();
+    JobMapper.Mapping m;
+    if (pickup) {
+      var missing = new ArrayList<String>();
+      ObjectNode origin = null;
+      if (position == null) missing.add("Confirm the current position of " + vehicle);
+      else {
+        try {
+          origin = mapper.current(position);
+        } catch (Hold ex) {
+          missing.add(ex.getMessage());
+        }
+      }
+      var draft = RecapPickup.draft(first, origin, r, missing);
+      if (!missing.isEmpty()) {
+        String reason = String.join(". ", missing);
+        if (!preview) throw new Hold(reason);
+        return new Result(key, vehicle, "HOLD_FOR_REVIEW", reason, null, null,
+            draft.put("jobState", "DISPATCH"), source, pickupTrace(position, revision));
+      }
+      m = new JobMapper.Mapping(draft, "DISPATCH");
+    } else {
+      if (position == null)
+        throw new Hold("REAL".equals(route.positionOrigin())
+            ? "No usable position. Confirm the vehicle location in TOS job orders."
+            : "VehicleStatus.currentPos: missing or stale");
+      m = mapper.map(rows, mapper.current(position));
+    }
+    var business = m.business();
+    var mapping = !preview ? null : pickup ? pickupTrace(position, revision) : Map.of(
         "assignment", r.assignmentField(), "revision", r.revisionField(), "priority", r.priorityField(),
         "destination", r.destinations().get(type + "-" + first.status()),
-        "position", positions.getFirst(), "version", r.version() == null ? "1" : r.version()) : null;
+        "position", position, "version", r.version() == null ? "1" : r.version());
     var comparable = business.deepCopy();
     comparable.withArray("jobDetails").forEach(d -> ((ObjectNode) d).remove("fromPosition"));
     comparable.put("lifecycle", m.lifecycle());
@@ -306,6 +337,13 @@ class JobIngestion {
         r.version(),
         array(rows).toString());
     return new Result(key, vehicle, "QUEUED", null, job.toString(), receipt.receiptId(), business);
+  }
+
+  private Map<String, String> pickupTrace(String position, OffsetDateTime revision) {
+    return Map.of("assignment", "move_type + operation_visit + container_number",
+        "revision", RecapPickup.REVISION, "sourceTime", revision.toString(),
+        "priority", RecapPickup.PRIORITY, "destination", RecapPickup.DESTINATION,
+        "position", Objects.toString(position, "Missing"), "version", "Single LOAD pickup");
   }
 
   List<Result> sample(List<JsonNode> rows, String position) throws java.io.IOException {

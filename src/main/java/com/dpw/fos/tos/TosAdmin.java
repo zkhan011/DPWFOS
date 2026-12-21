@@ -122,16 +122,18 @@ ORDER BY revision DESC LIMIT 100
     var missing = new ArrayList<String>();
     if (!String.valueOf(model.getAttribute("receiver")).endsWith("/api/v1/vehicle_job"))
       missing.add("FMS vehicle-job URL");
-    if (r.assignmentField() == null) missing.add("assignment-field");
-    if (r.revisionField() == null) missing.add("revision-field");
-    if (r.priorityField() == null) missing.add("priority-field");
+    boolean pickup = r.assignmentField() == null && r.recapLoadPickup();
+    model.addAttribute("pickup", pickup);
+    if (!pickup && r.assignmentField() == null) missing.add("assignment-field");
+    if (!pickup && r.revisionField() == null) missing.add("revision-field");
+    if (!pickup && r.priorityField() == null) missing.add("priority-field");
     if (r.conePlan() == null) missing.add("cone-plan");
-    if (r.twinFlags() == null) missing.add("twin-flags");
-    if (r.vehiclePositions() == null) missing.add("vehicle-positions");
+    if (!pickup && r.twinFlags() == null) missing.add("twin-flags");
+    if (!pickup && r.vehiclePositions() == null) missing.add("vehicle-positions");
     if (keys.isEmpty()) missing.add("locations");
-    if (r.destinations() == null) missing.add("destinations");
+    if (!pickup && r.destinations() == null) missing.add("destinations");
     if (r.pools() == null) missing.add("pools");
-    if (r.yardGrammar() == null) missing.add("yard-grammar");
+    if (!pickup && r.yardGrammar() == null) missing.add("yard-grammar");
     if (!r.unpagedConfirmed() && r.pageParameter() == null) missing.add("pagination");
     model.addAttribute("missing", String.join(", ", missing));
     model.addAttribute(

@@ -19,6 +19,7 @@ public final class ConsoleSettings implements EnvironmentPostProcessor, Ordered 
   public static final Set<String> BOOLEANS =
       Set.of(
           "fos.tos.enabled",
+          "fos.tos.recap-load-pickup",
           "fos.tos.dispatch-enabled",
           "fos.tos.unpaged-confirmed",
           "fos.tos.cancellation-approved",
@@ -53,7 +54,7 @@ public final class ConsoleSettings implements EnvironmentPostProcessor, Ordered 
     group(
         "TOS mapping",
         "fos.tos.",
-        "assignment-field revision-field priority-field cone-plan yard-grammar version twin-flags"
+        "recap-load-pickup assignment-field revision-field priority-field cone-plan yard-grammar version twin-flags"
             + " vehicle-positions pools destinations locations recognised-stages"
             + " active-crane-statuses cancellation-statuses cancellation-approved"
             + " completion-statuses operational-updates");

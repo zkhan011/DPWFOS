@@ -65,6 +65,7 @@ public class ConfigurationAdmin {
           .replace("api base url", "API base URL").replace("vpn", "VPN");
       labels.put(key, Character.toUpperCase(label.charAt(0)) + label.substring(1));
     }
+    labels.put("fos.tos.recap-load-pickup", "Approve single LOAD pickup rule");
     labels.put("fos.tos.yard-grammar", "Yard address pattern");
     labels.put("fos.tos.pools", "Crane to work pool");
     labels.put("fos.tos.vehicle-positions", "Container slots on the truck");

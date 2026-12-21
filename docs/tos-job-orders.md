@@ -136,3 +136,18 @@ Go to **Admin → TOS job orders → Test job mapping**.
 Use the search on **Configuration** to find settings by purpose or property key. Mapping values are JSON objects. For example, a synthetic origin mapping can be entered as `{"QC01":{"type":"QC","cranePosition":{"QCId":"QC01","laneNo":"01"}}}`. Confirm real crane and lane values locally. The location approval form is also available for keys containing punctuation.
 
 The server validates each section and rejects stale edits. Console changes do not edit environment variables, secrets or deployment files. Command-line overrides remain authoritative. Save a group before moving to another. Disabling delivery workers pauses new claims while active attempts can complete. Changing Kafka group IDs may replay messages. Check Kafka and Solace connectivity after changing broker settings.
+
+### Preview a single UnitVO LOAD pickup without an assignment column
+
+Leave the assignment field blank. Use **Real TOS** or paste the listing into **Simulated TOS → Active FOS rules** with a test position. The pickup rule matches only LOAD, status 2, LD-To Pick, NT, C and Inactive. A held draft shows missing values and creates no job. A configured assignment field takes precedence.
+
+| Recap source | Pickup interpretation |
+| --- | --- |
+| move_type + operation_visit + container_number | One LOAD assignment per visit and container. Conflicting rows are held. |
+| job_step_change_tm | Revision in Dubai local time (yy-MM-dd HH:mm:ss) or ISO with offset |
+| truck_mission_order | seqNo only |
+| current_container_position and tractor_operation_lane | For 75C86K.3 use block 75C and bay 86 with the supplied lane. The vehicle starts at its separately mapped current position. |
+| on_truck_position C and mi_is_pier_twin NT | vehiclePos M and twinFlag N |
+| quay_crane | Lookup key for the approved FMS work pool |
+
+Keep **Approve single LOAD pickup rule** off until TOS confirms uniqueness and revision semantics and FMS confirms these codes, lane and address rules. If a container can have multiple LOAD cycles on one visit, use an authoritative assignment field instead. Configure the pool and cone plan, verify the vehicle position, then save the rule in **Configuration → TOS mapping**. The setting applies to subsequent polls, including any enabled scheduler. Other stages and twin lifts still require the general assignment mapping.

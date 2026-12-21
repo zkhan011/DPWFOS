@@ -126,6 +126,44 @@ class JobFlowIT {
   }
 
   @Test
+  void nativePickupDraftAndApprovedDispatch() throws Exception {
+    for (String field : List.of("priority", "assignment_id", "source_revision")) row.remove(field);
+    row.put("move_type","LOAD").put("mi_status_code","2").put("job_step","LD-To Pick")
+        .put("operation_visit","111111").put("truck_mission_order","1")
+        .put("mi_is_pier_twin","NT").put("crane_job_status","Inactive")
+        .put("job_step_change_tm","26-12-17 07:36:34").put("gross_weight_in_mt","29.7")
+        .put("current_container_position","75C86K.3").put("tractor_operation_lane","L3");
+    when(rules.assignmentField()).thenReturn(null);
+    when(rules.revisionField()).thenReturn(null);
+    when(rules.priorityField()).thenReturn(null);
+    var preview = poller.cycle(true, true).getFirst();
+    assertEquals("HOLD_FOR_REVIEW",preview.status());
+    assertEquals("2026-12-17T07:36:34+04:00",preview.mapping().get("sourceTime"));
+    assertEquals("M",preview.payload().at("/jobDetails/0/container/vehiclePos").asText());
+    assertEquals("N",preview.payload().at("/jobDetails/0/twinFlag").asText());
+    assertEquals("QC",preview.payload().at("/jobDetails/0/fromPosition/type").asText());
+    assertEquals("75C",preview.payload().at("/jobDetails/0/toPosition/yardPosition/blockId").asText());
+    assertEquals("HOLD_FOR_REVIEW",poller.cycle(true,false).getFirst().status());
+    assertEquals(0,commands());
+    when(rules.recapLoadPickup()).thenReturn(true);
+    assertEquals("MAPPED", processor().testRows(List.of(row, row.deepCopy()), "QC01").getFirst().status());
+    var conflict = processor().testRows(List.of(row, row.deepCopy().put("che_carry", "T2")), "QC01").getFirst();
+    assertEquals("HOLD_FOR_REVIEW", conflict.status());
+    assertTrue(conflict.reason().contains("Conflicting LOAD"));
+    var incomplete = processor().testRows(List.of(row), "BAD").getFirst();
+    assertEquals("HOLD_FOR_REVIEW", incomplete.status());
+    assertTrue(incomplete.payload().at("/jobDetails/0/fromPosition").isNull());
+    var live = poller.cycle(true,false).getFirst();
+    assertEquals("QUEUED",live.status(),live.reason());
+    assertEquals("1",live.payload().path("seqNo").asText());
+    row.put("move_time","26-12-21 17:13:20").put("job_waiting_time","9090");
+    assertEquals("UNCHANGED",poller.cycle(true,false).getFirst().status());
+    row.put("job_step_change_tm","26-02-30 00:00:00");
+    assertEquals("HOLD_FOR_REVIEW",poller.cycle(true,false).getFirst().status());
+    assertEquals(1,commands());
+  }
+
+  @Test
   void compareRealAndSyntheticPreviewsWithoutDispatch() throws Exception {
     var real = poller.report(true, true);
     var mapped = real.results().getFirst();

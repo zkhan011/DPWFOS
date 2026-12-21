@@ -105,7 +105,9 @@ function showJob() {
   if (!job) return;
   const data = job.payload, rows = job.sourceRows || [], keys = job.mapping;
   byId('source-json').textContent = JSON.stringify({recapObjs: {recapObj: rows}}, null, 2);
-  const reason = job.reason || ({UNCHANGED: 'Already processed. No new message is due.',
+  const draft = data && job.status === 'HOLD_FOR_REVIEW';
+  byId('target-label').textContent = draft ? 'Draft only · Dispatch blocked' : 'FMS input · VehicleJob';
+  const reason = draft ? 'Incomplete preview. ' + job.reason + '. No job queued.' : job.reason || ({UNCHANGED: 'Already processed. No new message is due.',
     INPROGRESS: 'FOS tracks this stage without sending a job.'})[job.status] || '';
   const previous = byId('last-receipt');
   previous.hidden = !job.receiptId;
@@ -122,16 +124,16 @@ function showJob() {
     for (const value of values) tr.insertCell().textContent = display(value);
   };
   const first = rows[0];
-  add(keys.assignment, job.sourceId, 'jobId', data.jobId);
-  add(keys.revision, first[keys.revision], 'Revision check', 'Passed');
+  add(keys.assignment, job.sourceId, 'jobId', data.jobId ?? 'Pending approval');
+  add(keys.revision, first[keys.revision], 'Source revision', keys.sourceTime || 'Passed');
   add('che_carry', first.che_carry, 'vehicleId', data.vehicleId);
   add(keys.priority, first[keys.priority], 'seqNo', data.seqNo);
   add('move_type', first.move_type, 'jobType', data.jobType);
   add('operation_visit', first.operation_visit, 'vesselVisit', data.vesselVisit);
   add('Move and status', [first.move_type, first.mi_status_code ?? first.mis_status_code, first.crane_job_status].filter(Boolean).join(' · '),
     'jobAction / jobState', data.jobAction + ' / ' + data.jobState);
-  add('FOS generated', 'Preview', 'msgId', data.msgId);
-  add('FOS clock', 'UTC', 'eventTimestamp', data.eventTimestamp);
+  if (data.msgId) add('FOS generated', 'Preview', 'msgId', data.msgId);
+  if (data.eventTimestamp) add('FOS clock', 'UTC', 'eventTimestamp', data.eventTimestamp);
   data.jobDetails.forEach((detail, i) => {
     const row = rows[i], c = detail.container;
     const field = (name, input, key, output) => add(name, input, 'jobDetails[' + i + '].' + key, output);
@@ -197,7 +199,7 @@ testForm.onsubmit = async event => {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || data.message || data.code || 'Preview failed.');
     assignments = data.results;
-    const count = assignments.filter(job => job.payload).length;
+    const count = assignments.filter(job => job.status === "MAPPED").length;
     const total = (n, name) => n + ' ' + name + (n === 1 ? '' : 's');
     summary.textContent = (real ? 'Real TOS · ' + total(data.vehiclesQueried, 'vehicle') : 'Simulated TOS · ' + rules.value + ' rules') +
       ' · ' + total(data.rowsReceived, 'row') + ' · ' + total(count, 'proposed job') + ' · ' +
