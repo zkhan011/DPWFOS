@@ -1,0 +1,23 @@
+{
+  "recapObjs": {
+    "recapObj": [
+      {
+        "assignment_id": "TEST-0001",
+        "source_revision": "2026-10-22T14:05:25.123+04:00",
+        "priority": "1",
+        "che_carry": "SIM-TRUCK-01",
+        "move_type": "DSCH",
+        "mi_status_code": "7",
+        "operation_visit": "SIM-VISIT",
+        "container_number": "ESDU4414459",
+        "container_type": "45G1",
+        "gross_weight_in_mt": "29.0",
+        "on_truck_position": "C",
+        "mi_is_pier_twin": "single",
+        "quay_crane": "QC01",
+        "tractor_operation_lane": "01",
+        "planned_yard_position": "75C86K.3"
+      }
+    ]
+  }
+}

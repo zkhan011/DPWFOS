@@ -1,5 +1,7 @@
 package com.dpw.fos.simulator;
 
+import com.dpw.fos.config.ConfigUpdate;
+
 import com.dpw.fos.config.FosProperties;
 import com.dpw.fos.contract.ContractValidator;
 import com.dpw.fos.domain.*;
@@ -24,8 +26,8 @@ public class SimulatorConsole {
   private final ContractValidator validator;
   private final InboxRepository inbox;
   private final ModuleControl modules;
-  private final SimulatorProperties simulator;
-  private final FosProperties fos;
+  private volatile SimulatorProperties simulator;
+  private volatile FosProperties fos;
   private final Environment env;
   private final ObjectMapper mapper;
   private final LocationMappings locations;
@@ -359,5 +361,11 @@ public class SimulatorConsole {
             throw new IllegalStateException(e);
           }
         });
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (change.group().equals("Delivery")) fos = change.fos();
+    if (change.group().equals("Simulator")) simulator = change.simulator();
   }
 }

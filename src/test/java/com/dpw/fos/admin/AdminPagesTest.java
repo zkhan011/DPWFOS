@@ -38,6 +38,13 @@ import org.springframework.transaction.support.TransactionTemplate;
     })
 @ActiveProfiles("local")
 class AdminPagesTest {
+  @org.springframework.test.context.DynamicPropertySource
+  static void settings(org.springframework.test.context.DynamicPropertyRegistry properties) {
+    String path = java.nio.file.Path.of(System.getProperty("java.io.tmpdir"),
+        "fos-test-" + UUID.randomUUID(), "settings.json").toString();
+    properties.add("fos.console.settings-file", () -> path);
+  }
+
   @LocalServerPort int port;
   @MockBean ModuleControl modules;
   @MockBean InboxRepository inbox;
@@ -245,6 +252,31 @@ class AdminPagesTest {
     var kafka = get("/admin/kafka/" + id);
     assertEquals(200, kafka.statusCode());
     assertTrue(kafka.body().contains("&lt;script&gt;"));
+  }
+
+  @Test
+  void liveSettingsAndPreviewUseTheRunningAdminSession() throws Exception {
+    String token = signIn();
+    String config = get("/admin/configuration").body();
+    assertTrue(config.contains("Enable real TOS queries"));
+    assertTrue(config.contains("Container slots on the truck"));
+    Matcher revision = Pattern.compile("name=\"revision\" value=\"([^\"]+)\"").matcher(config);
+    assertTrue(revision.find());
+    String group = "TOS processing";
+    var data = new StringBuilder("group=TOS+processing&revision=").append(revision.group(1))
+        .append("&_csrf=").append(URLEncoder.encode(token, java.nio.charset.StandardCharsets.UTF_8));
+    for (var key : com.dpw.fos.config.ConsoleSettings.GROUPS.get(group))
+      data.append("&").append(key).append("=").append(key.endsWith(".fresh-seconds") ? "83" : "");
+    assertEquals(302, post("/admin/configuration", data.toString()).statusCode());
+    assertTrue(get("/admin/tos").body().contains("83 seconds"));
+    var payload = URLEncoder.encode(get("/admin/tos/example").body(), java.nio.charset.StandardCharsets.UTF_8);
+    String test = "rules=example&position=QC01&payload=" + payload;
+    assertEquals(403, post("/admin/tos/test", test).statusCode());
+    var reply = post("/admin/tos/test", test + "&_csrf=" + URLEncoder.encode(token, java.nio.charset.StandardCharsets.UTF_8));
+    assertEquals(200, reply.statusCode(), reply.body());
+    assertTrue(reply.body().contains("sourceRows"));
+    assertTrue(reply.body().contains("29000"));
+    verify(console, never()).dispatch(anyString(), anyString(), anyLong(), anyString());
   }
 
   @Test

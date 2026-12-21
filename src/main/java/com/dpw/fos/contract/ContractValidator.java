@@ -1,5 +1,7 @@
 package com.dpw.fos.contract;
 
+import com.dpw.fos.config.ConfigUpdate;
+
 import com.dpw.fos.config.FosProperties;
 import com.dpw.fos.domain.*;
 import com.fasterxml.jackson.core.*;
@@ -21,7 +23,7 @@ public class ContractValidator {
                       StreamReadConstraints.builder().maxNestingDepth(30).build())
                   .build())
           .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
-  private final FosProperties p;
+  private volatile FosProperties p;
 
   public ContractValidator(FosProperties p) {
     this.p = p;
@@ -368,5 +370,10 @@ public class ContractValidator {
 
   private void bad() {
     throw new FosException(400, "INVALID_CONTRACT");
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (change.group().equals("Delivery")) p = change.fos();
   }
 }

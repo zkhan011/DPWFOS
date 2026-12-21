@@ -106,9 +106,12 @@ public final class ConsoleSettings implements EnvironmentPostProcessor, Ordered 
         bytes.length == 0
             ? Map.of()
             : JSON.readValue(bytes, new TypeReference<TreeMap<String, String>>() {});
+    return new Saved(values, revision(bytes));
+  }
+
+  private static String revision(byte[] bytes) {
     try {
-      return new Saved(
-          values, HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     } catch (NoSuchAlgorithmException ex) {
       throw new IllegalStateException(ex);
     }
@@ -124,7 +127,15 @@ public final class ConsoleSettings implements EnvironmentPostProcessor, Ordered 
           || value.contains("${")
           || value.contains("#{")) throw new IllegalArgumentException("Invalid console setting");
       if (MAPS.contains(key)) {
-        var map = JSON.readValue(value, new TypeReference<Map<String, String>>() {});
+        var map = new LinkedHashMap<String,String>();
+        var object = JSON.readTree(value);
+        if (!object.isObject()) throw new IllegalArgumentException("Expected a mapping object");
+        for (var field : object.properties()) {
+          var node = field.getValue();
+          if (node.isObject() && key.equals("fos.tos.locations")) map.put(field.getKey(), node.toString());
+          else if (node.isValueNode() && !node.isNull()) map.put(field.getKey(), node.asText());
+          else throw new IllegalArgumentException("Invalid mapping value");
+        }
         for (var item : map.entrySet()) {
           if (!item.getKey().matches("[A-Za-z0-9_-]{1,128}")
               || item.getValue() == null
@@ -154,12 +165,15 @@ public final class ConsoleSettings implements EnvironmentPostProcessor, Ordered 
 
   public static void install(ConfigurableEnvironment env, MapPropertySource source) {
     var sources = env.getPropertySources();
-    sources.remove(SOURCE);
+    if (sources.contains(SOURCE)) {
+      sources.replace(SOURCE, source);
+      return;
+    }
     if (sources.contains("commandLineArgs")) sources.addAfter("commandLineArgs", source);
     else sources.addFirst(source);
   }
 
-  public static synchronized void save(Path file, String expected, Map<String, String> values)
+  public static synchronized String save(Path file, String expected, Map<String, String> values)
       throws IOException {
     Files.createDirectories(file.getParent());
     try (var channel =
@@ -175,6 +189,7 @@ public final class ConsoleSettings implements EnvironmentPostProcessor, Ordered 
       try {
         Files.write(temp, bytes);
         Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        return revision(bytes);
       } finally {
         Files.deleteIfExists(temp);
       }

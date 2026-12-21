@@ -1,5 +1,7 @@
 package com.dpw.fos.persistence;
 
+import com.dpw.fos.config.ConfigUpdate;
+
 import com.dpw.fos.adapter.http.ReceiverClient.Outcome;
 import com.dpw.fos.config.FosProperties;
 import com.dpw.fos.domain.MessageType;
@@ -13,7 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class DeliveryRepository {
   private final JdbcTemplate db;
   private final TransactionTemplate tx;
-  private final FosProperties p;
+  private volatile FosProperties p;
 
   public DeliveryRepository(JdbcTemplate db, TransactionTemplate tx, FosProperties p) {
     this.db = db;
@@ -228,5 +230,10 @@ WHERE delivery_id=? AND state='IN_FLIGHT' AND lease_owner=? AND lease_generation
                   o.idempotencyConfirmed());
               return true;
             }));
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (change.group().equals("Delivery")) p = change.fos();
   }
 }

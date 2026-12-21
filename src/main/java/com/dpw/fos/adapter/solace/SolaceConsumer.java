@@ -20,11 +20,11 @@ import org.springframework.stereotype.Component;
 public class SolaceConsumer {
   private static final Logger log = LoggerFactory.getLogger(SolaceConsumer.class);
   private volatile String phase = "IDLE";
-  private List<SolaceConsumer> connections;
+  private volatile List<SolaceConsumer> connections;
   private MessageType bindingType;
-  private final SolaceProperties p;
+  private volatile SolaceProperties p;
   private final SolaceIngress ingress;
-  private final FosProperties fos;
+  private volatile FosProperties fos;
   private final ExecutorService worker =
       Executors.newSingleThreadExecutor(
           r -> {
@@ -85,7 +85,22 @@ public class SolaceConsumer {
       throw new IllegalStateException("Enable at least one Solace queue group");
   }
 
-  public List<SolaceConsumer> getConnections() {
+  @org.springframework.context.event.EventListener
+  public synchronized void applySettings(com.dpw.fos.config.ConfigUpdate change) {
+    if (change.group().equals("Delivery")) {
+      fos = change.fos();
+      if (connections != null) connections.forEach(c -> c.fos = fos);
+    }
+    if (!change.group().equals("Solace")) return;
+    var next = new SolaceConsumer(change.solace(), ingress, change.fos(), change.environment(), change.queues());
+    if (connections != null) connections.forEach(SolaceConsumer::close);
+    ingress.useBroker(change.solace());
+    p = change.solace();
+    connections = next.connections;
+    if (connections != null) connections.forEach(SolaceConsumer::start);
+  }
+
+  public synchronized List<SolaceConsumer> getConnections() {
     return connections == null ? List.of(this) : List.copyOf(connections);
   }
 
@@ -112,7 +127,7 @@ public class SolaceConsumer {
     }
   }
 
-  public String getPhase() {
+  public synchronized String getPhase() {
     return connections == null ? phase : "MULTIPLE_QUEUES";
   }
 
@@ -233,7 +248,7 @@ public class SolaceConsumer {
   }
 
   @PreDestroy
-  public void close() {
+  public synchronized void close() {
     if (connections != null) connections.forEach(SolaceConsumer::close);
     stopping = true;
     disconnect();
@@ -245,7 +260,7 @@ public class SolaceConsumer {
     }
   }
 
-  public String getState() {
+  public synchronized String getState() {
     if (connections == null) return state;
     if (connections.stream().anyMatch(c -> c.getState().equals("FAILED"))) return "FAILED";
     if (connections.stream().allMatch(c -> c.getState().equals("CONNECTED"))) return "CONNECTED";
@@ -253,7 +268,7 @@ public class SolaceConsumer {
     return connections.getFirst().getState();
   }
 
-  public String getError() {
+  public synchronized String getError() {
     return connections == null
         ? error
         : connections.stream()
@@ -262,7 +277,7 @@ public class SolaceConsumer {
             .collect(java.util.stream.Collectors.joining("; "));
   }
 
-  public Instant getLastMessage() {
+  public synchronized Instant getLastMessage() {
     return connections == null
         ? lastMessage
         : connections.stream()
@@ -272,13 +287,13 @@ public class SolaceConsumer {
             .orElse(null);
   }
 
-  public long getAccepted() {
+  public synchronized long getAccepted() {
     return connections == null
         ? accepted
         : connections.stream().mapToLong(SolaceConsumer::getAccepted).sum();
   }
 
-  public long getQuarantined() {
+  public synchronized long getQuarantined() {
     return connections == null
         ? quarantined
         : connections.stream().mapToLong(SolaceConsumer::getQuarantined).sum();
@@ -288,7 +303,7 @@ public class SolaceConsumer {
     return p.enabled();
   }
 
-  public String getQueue() {
+  public synchronized String getQueue() {
     return connections == null
         ? p.queue()
         : connections.stream()

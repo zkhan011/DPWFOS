@@ -1,5 +1,7 @@
 package com.dpw.fos.tos;
 
+import com.dpw.fos.config.ConfigUpdate;
+
 import com.dpw.fos.domain.FosException;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
@@ -12,7 +14,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 class TosPoller {
   private final JdbcTemplate db;
-  private final TosRules rules;
+  private volatile TosRules rules;
   private final TransactionTemplate tx;
   private final RecapClient client;
   private final JobIngestion jobs;
@@ -68,6 +70,16 @@ ORDER BY vehicle_id
   record PollReport(int vehiclesQueried, int rowsReceived, List<JobIngestion.Result> results) {}
 
   PollReport report(boolean manual, boolean preview) {
+    var lock = ConfigUpdate.RULES.readLock();
+    lock.lock();
+    try {
+      return runCycle(manual, preview);
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  private PollReport runCycle(boolean manual, boolean preview) {
     if (!rules.enabled()) throw new FosException(409, "TOS_ADAPTER_DISABLED");
     UUID owner = UUID.randomUUID();
     if (manual
@@ -148,5 +160,10 @@ WHERE owner=? AND lease_until>clock_timestamp()
       if (manual || preview) throw e;
       return new PollReport(0, 0, List.of());
     }
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (change.isTos()) rules = change.tos();
   }
 }

@@ -1,5 +1,7 @@
 package com.dpw.fos.admin;
 
+import com.dpw.fos.config.ConfigUpdate;
+
 import com.dpw.fos.config.FosProperties;
 import com.dpw.fos.domain.FosException;
 import com.dpw.fos.domain.MessageType;
@@ -14,7 +16,7 @@ public class RecoveryOperations {
   private final JdbcTemplate db;
   private final TransactionTemplate tx;
   private final InboxRepository inbox;
-  private final FosProperties p;
+  private volatile FosProperties p;
 
   public RecoveryOperations(
       JdbcTemplate db, TransactionTemplate tx, InboxRepository inbox, FosProperties p) {
@@ -179,5 +181,10 @@ UPDATE delivery SET state=?,last_outcome=?,next_attempt_at=clock_timestamp(),
   private void reason(String reason) {
     if (reason == null || reason.trim().length() < 8 || reason.length() > 1024)
       throw new FosException(400, "RECOVERY_REASON_REQUIRED");
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (change.group().equals("Delivery")) p = change.fos();
   }
 }

@@ -1,5 +1,7 @@
 package com.dpw.fos.tos;
 
+import com.dpw.fos.config.ConfigUpdate;
+
 import com.dpw.fos.adapter.http.LimitedBodySubscriber;
 import com.dpw.fos.admin.EndpointSettings;
 import com.dpw.fos.domain.FosException;
@@ -23,9 +25,9 @@ class RecapClient {
           .enable(
               DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
               DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
-  private final TosRules r;
+  private volatile TosRules r;
   private final EndpointSettings endpoints;
-  private final HttpClient client;
+  private volatile HttpClient client;
 
   private final PollConnection connection;
 
@@ -233,5 +235,17 @@ class RecapClient {
     }
     if (total != null && total != out.size() - start)
       throw new FosException(502, "INCOMPLETE_RECAP");
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (!change.isTos()) return;
+    var next = change.tos();
+    if (r.connectSeconds() != next.connectSeconds()) {
+      var old = client;
+      client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(next.connectSeconds())).build();
+      old.shutdown();
+    }
+    r = next;
   }
 }

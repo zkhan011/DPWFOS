@@ -1,15 +1,17 @@
 package com.dpw.fos.application;
 
+import com.dpw.fos.config.ConfigUpdate;
+
 import java.util.UUID;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Component
-@ConditionalOnProperty(name = "fos.retention.enabled", havingValue = "true")
 public class PayloadRetention {
+  @org.springframework.beans.factory.annotation.Value("${fos.retention.enabled:false}")
+  private volatile boolean enabled = true;
   private final JdbcTemplate db;
   private final TransactionTemplate tx;
 
@@ -20,6 +22,7 @@ public class PayloadRetention {
 
   @Scheduled(fixedDelayString = "${fos.retention.interval-ms:3600000}")
   public void purge() {
+    if (!enabled) return;
     tx.executeWithoutResult(
         s -> {
           int count =
@@ -38,5 +41,10 @@ UPDATE message_inbox SET payload=NULL,raw_payload=NULL WHERE receipt_id IN(SELEC
                 UUID.randomUUID(),
                 Integer.toString(count));
         });
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (change.group().equals("Delivery")) enabled = change.enabled("fos.retention.enabled");
   }
 }

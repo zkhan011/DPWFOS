@@ -126,6 +126,26 @@ class JobFlowIT {
   }
 
   @Test
+  void compareRealAndSyntheticPreviewsWithoutDispatch() throws Exception {
+    var real = poller.report(true, true);
+    var mapped = real.results().getFirst();
+    assertEquals("MAPPED", mapped.status());
+    assertEquals("T1", mapped.sourceRows().getFirst().path("che_carry").asText());
+    assertEquals("QC01", mapped.mapping().get("position"));
+    var test = processor().testRows(List.of(row), "QC01").getFirst();
+    assertEquals(mapped.payload().path("jobDetails"), test.payload().path("jobDetails"));
+    var sample = processor().sample(RecapClient.envelope(admin().example()), "QC01").getFirst();
+    assertEquals("MAPPED", sample.status(), sample.reason());
+    assertEquals(29000, sample.payload().at("/jobDetails/0/container/weight").asInt());
+    assertEquals("75C", sample.payload().at("/jobDetails/0/toPosition/yardPosition/blockId").asText());
+    assertEquals("HOLD_FOR_REVIEW", processor().testRows(List.of(row), "BAD").getFirst().status());
+    assertEquals(0, commands());
+    assertEquals(0, db.queryForObject("SELECT count(*) FROM tos_review", Integer.class));
+    assertEquals(0, db.queryForObject("SELECT count(*) FROM tos_assignment", Integer.class));
+    assertEquals(0, db.queryForObject("SELECT count(*) FROM message_inbox WHERE message_type='VEHICLE_JOB'", Integer.class));
+  }
+
+  @Test
   void approveMissingLocationAndDispatchWithoutRestart() throws Exception {
     var actor = mock(org.springframework.security.core.Authentication.class);
     when(actor.getName()).thenReturn("dispatcher");

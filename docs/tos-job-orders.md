@@ -98,9 +98,9 @@ In **Admin → Vehicle login profiles**, allow the exact `vehicleId` and `userId
 
 Open **Admin → TOS job orders** and paste either the base URL or the complete Recap Listing URL. FOS removes its generated query and builds fresh filters on each request. For the local terminal endpoint, enter `http://172.20.14.63:8081/rest/recap/Listing`, select **Approve this hostname for the TOS polling connection** and save. Outside local development use HTTPS. Approval applies only to the saved TOS polling host. Changing the destination with stored credentials requires replacing or clearing the headers. Select **Preview TOS Jobs** after an authorized vehicle logs in.
 
-**Admin → Configuration** groups service settings for TOS processing, TOS mapping, Kafka, Solace, the simulator, UITV and delivery. Save each group before editing the next. Restart FOS for service settings to take effect. Command-line options take precedence. Blank overrides use the deployment configuration. The live polling URL, headers, adapter switch, schedule, endpoint routes and profiles continue to apply through their own screens.
+**Admin → Configuration** groups service settings for TOS processing, TOS mapping, Kafka, Solace, the simulator, UITV and delivery. Save each group before editing the next. Save and apply updates the running instance. The next poll uses the new TOS settings. Broker changes can reconnect consumers. Check connection health in Control center before resuming traffic. Command-line options take precedence. Blank overrides use the deployment configuration. The live polling URL, headers, adapter switch, schedule, endpoint routes and profiles continue to apply through their own screens.
 
-The service account needs write access to the persistent settings directory. The default file is `config/fos-console.json` relative to the process working directory. For multiple replicas, mount the same persistent directory at each instance and restart each one. Set `--fos.console.settings-file=/path/to/fos-console.json` to use another location. To recover from an incorrect startup setting, stop the service and restore the previous configuration file or move it aside. Database access, TLS material, service passwords, admin authentication and the polling header encryption key are supplied by the deployment.
+The service account needs write access to the persistent settings directory. The default file is `config/fos-console.json` relative to the process working directory. Apply service settings to each running instance separately. File writes outside the console do not publish live updates. Set `--fos.console.settings-file=/path/to/fos-console.json` to use another location. To recover from an incorrect startup setting, stop the service and restore the previous configuration file or move it aside. Database access, TLS material, service passwords, admin authentication and the polling header encryption key are supplied by the deployment.
 
 ### Missing or stale vehicle position
 
@@ -122,3 +122,17 @@ Apply Flyway V11 and ensure the runtime role has SELECT and INSERT on `tos_locat
 4. Preview the job and verify each `fromPosition` before sending. If no observation exists, use **Confirm real position** separately.
 
 FOS records the approving admin and timestamp. The form cannot overwrite an existing mapping. Deployment mappings from `fos.tos.locations` take precedence over database mappings. No restart is required for new admin approvals. Approval alone does not create a VehicleStatus or update an observation timestamp.
+
+### Test TOS mapping without sending a job
+
+Go to **Admin → TOS job orders → Test job mapping**.
+
+1. Choose **Simulated TOS** to edit a Recap payload. Load a discharge, load or yard example. Example rules are isolated from live settings. They use QC01 and never enable the simulator or connect to a receiver.
+2. Choose **Active FOS rules** to check the same rows using your current mapping settings. Use an approved position key. One test position applies to all rows. The test treats each assignment as new, so lifecycle updates requiring a previous dispatch need the real preview or a stateful simulator session.
+3. For **Real TOS**, save the polling URL and headers. Enable real TOS queries in Configuration and turn on the adapter under TOS job orders. Confirm pagination and log in an approved vehicle. You can leave job dispatch and scheduled polling off. Preview reads live Recap rows for eligible vehicles and checks assignment history.
+4. Choose an assignment. The left panel groups agreed Recap fields by assignment. The right panel shows the proposed FMS request. The table below traces source columns and configured rules to the generated fields. Review the reason if a job is held. Unchanged or in-progress assignments produce no new request.
+5. Preview writes an audit entry only. It creates no job, session or delivery. A separately enabled scheduler can still dispatch. Use **Message history** for actual FMS responses.
+
+Use the search on **Configuration** to find settings by purpose or property key. Mapping values are JSON objects. For example, a synthetic origin mapping can be entered as `{"QC01":{"type":"QC","cranePosition":{"QCId":"QC01","laneNo":"01"}}}`. Confirm real crane and lane values locally. The location approval form is also available for keys containing punctuation.
+
+The server validates each section and rejects stale edits. Console changes do not edit environment variables, secrets or deployment files. Command-line overrides remain authoritative. Save a group before moving to another. Disabling delivery workers pauses new claims while active attempts can complete. Changing Kafka group IDs may replay messages. Check Kafka and Solace connectivity after changing broker settings.
