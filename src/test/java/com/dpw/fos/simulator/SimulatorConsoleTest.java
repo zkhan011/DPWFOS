@@ -45,7 +45,7 @@ class SimulatorConsoleTest {
         "fos.tos.locations[TEST]",
         mapper.readTree(payload()).at("/jobDetails/0/fromPosition").toString());
     when(db.queryForList(
-            contains("tos_vehicle_position"), eq(String.class), eq("REAL-TRUCK-1"), eq(30)))
+            contains("tos_vehicle_position"), eq(String.class), eq("REAL-TRUCK-1")))
         .thenReturn(List.of("TEST"));
     console =
         new SimulatorConsole(

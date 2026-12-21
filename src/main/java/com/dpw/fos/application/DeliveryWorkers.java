@@ -76,7 +76,7 @@ public class DeliveryWorkers {
                   o =
                       new Outcome(
                           "WAITING_SESSION",
-                          "FRESH_MATCHING_POSITION_REQUIRED",
+                          "MATCHING_POSITION_REQUIRED",
                           null,
                           null,
                           Duration.ofSeconds(5));

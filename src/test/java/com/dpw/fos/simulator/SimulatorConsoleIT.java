@@ -95,15 +95,21 @@ class SimulatorConsoleIT {
     var validated = validator.validate(MessageType.LOGIN_LOGOUT, mapper.writeValueAsBytes(login));
     inbox.accept(MessageType.LOGIN_LOGOUT, validated, "{\"transport\":\"HTTP\"}");
     assertEquals(
-        "FRESH_REAL_POSITION_REQUIRED",
+        "REAL_POSITION_REQUIRED",
         assertThrows(FosException.class, () -> console.dispatch(job.toString(), "REAL", 1, "test"))
             .code);
     env.setProperty("fos.tos.locations[QC01]", job.at("/jobDetails/0/fromPosition").toString());
     tx.executeWithoutResult(ignored -> inbox.confirmPosition("TRUCK-1", "QC01", "test", 30));
+    db.update("UPDATE tos_vehicle_position SET event_time=now()-interval '2 hours'");
     var live = mapper.valueToTree(console.snapshot()).at("/vehicles/0");
     assertEquals("QC01", live.path("current_pos").asText());
     assertEquals("test", live.path("manual_by").asText());
-    var receipt = console.dispatch(job.toString(), "REAL", 1, "test");
+    assertTrue(live.path("last_known").asBoolean());
+    var draft = job.deepCopy();
+    ((com.fasterxml.jackson.databind.node.ObjectNode) draft.at("/jobDetails/0")).remove("fromPosition");
+    String prepared = console.prepareDraft(draft.toString(), "REAL");
+    assertEquals(job, mapper.readTree(prepared));
+    var receipt = console.dispatch(prepared, "REAL", 1, "test");
     var position = SimulationPayloads.create(mapper, "vehicle-status", "REAL-POS", "TRUCK-1", "");
     position.put("currentPos", "QC01");
     inbox.accept(

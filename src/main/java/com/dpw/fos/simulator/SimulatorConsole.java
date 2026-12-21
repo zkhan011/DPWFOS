@@ -5,7 +5,9 @@ import com.dpw.fos.contract.ContractValidator;
 import com.dpw.fos.domain.*;
 import com.dpw.fos.modules.ModuleControl;
 import com.dpw.fos.persistence.InboxRepository;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -120,17 +122,21 @@ public class SimulatorConsole {
         config,
         "enabled",
         modules.enabled("simulator"),
+        "locationKeys",
+        new TreeSet<>(locations().keySet()),
         "vehicles",
         db.queryForList(
             "SELECT s.origin,s.vehicle_id,s.action,s.user_id,s.user_name,s.event_time,s.received_at,"
-                + " p.current_pos,p.event_time AS observed,p.manual_by, CASE WHEN"
+                + " p.current_pos,p.event_time AS observed,p.manual_by,"
+                + " p.event_time < clock_timestamp()-?*interval '1 second' AS last_known, CASE WHEN"
                 + " action='IN' AND s.event_time>clock_timestamp()-((SELECT session_ttl_seconds FROM"
                 + " operational_policy WHERE id=1)*interval '1 second') THEN true ELSE false END AS"
                 + " eligible, CASE WHEN action='OUT' THEN 'Logged out' WHEN"
                 + " s.event_time<=clock_timestamp()-((SELECT session_ttl_seconds FROM"
                 + " operational_policy WHERE id=1)*interval '1 second') THEN 'Session expired' ELSE"
                 + " 'Logged in' END AS session_status FROM vehicle_session s LEFT JOIN tos_vehicle_position p USING(origin,vehicle_id) ORDER BY received_at"
-                + " DESC LIMIT 500"),
+                + " DESC LIMIT 500",
+            env.getProperty("fos.tos.fresh-seconds", Integer.class, 30)),
         "events",
         db.queryForList(
             "SELECT origin,vehicle_id,action,user_id,user_name,event_time,received_at,receipt_id"
@@ -151,6 +157,55 @@ public class SimulatorConsole {
       return SimulationPayloads.create(mapper, "vehicle-job", id, vehicle, id).toPrettyString();
     } catch (java.io.IOException e) {
       throw new IllegalStateException(e);
+    }
+  }
+
+  private Map<String, String> locations() {
+    return org.springframework.boot.context.properties.bind.Binder.get(env)
+        .bind("fos.tos.locations",
+            org.springframework.boot.context.properties.bind.Bindable.mapOf(String.class, String.class))
+        .orElse(Map.of());
+  }
+
+  private record Position(String key, ObjectNode value) {}
+
+  private Position realPosition(String vehicle) {
+    var rows = db.queryForList(
+        """
+        SELECT current_pos FROM tos_vehicle_position WHERE origin='REAL' AND vehicle_id=?
+          AND current_pos IS NOT NULL AND event_time<=clock_timestamp()
+        """, String.class, vehicle);
+    if (rows.isEmpty()) throw new FosException(409, "REAL_POSITION_REQUIRED");
+    String key = rows.getFirst();
+    String mapped = locations().get(key);
+    if (mapped == null) throw new FosException(409, "UNMAPPED_REAL_POSITION");
+    try {
+      if (mapper.readTree(mapped) instanceof ObjectNode value) return new Position(key, value);
+    } catch (java.io.IOException ignored) {
+      // Invalid mapping configuration.
+    }
+    throw new FosException(409, "INVALID_POSITION_CONFIGURATION");
+  }
+
+  // Apply the same mapping to preview and send. Dispatch rechecks it before queueing.
+  public String prepareDraft(String payload, String mode) {
+    if (!"REAL".equals(mode)) return payload;
+    if (payload.getBytes(StandardCharsets.UTF_8).length > fos.maxBytes())
+      throw new FosException(413, "PAYLOAD_TOO_LARGE");
+    try {
+      JsonNode job = mapper.reader()
+          .with(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+          .with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+          .readTree(payload);
+      if (job == null || !"DISPATCH".equals(job.path("jobState").asText())
+          || !job.path("vehicleId").isTextual() || !job.path("jobDetails").isArray())
+        return payload;
+      var position = realPosition(job.get("vehicleId").textValue());
+      for (var detail : job.get("jobDetails"))
+        if (detail instanceof ObjectNode obj) obj.set("fromPosition", position.value());
+      return job.toString();
+    } catch (java.io.IOException ex) {
+      throw new FosException(400, "INVALID_CONTRACT");
     }
   }
 
@@ -197,35 +252,11 @@ public class SimulatorConsole {
           int fresh = env.getProperty("fos.tos.fresh-seconds", Integer.class, 30);
           if (mode.equals("REAL") && v.json().path("jobState").asText().equals("DISPATCH")) {
 
-            var positions =
-                db.queryForList(
-                    """
-SELECT current_pos FROM tos_vehicle_position WHERE origin='REAL' AND vehicle_id=?
-AND event_time BETWEEN clock_timestamp()-?*interval '1 second' AND clock_timestamp()
-""",
-                    String.class,
-                    v.vehicleId(),
-                    fresh);
-            if (positions.isEmpty() || positions.getFirst() == null)
-              throw new FosException(409, "FRESH_REAL_POSITION_REQUIRED");
-            var locations =
-                org.springframework.boot.context.properties.bind.Binder.get(env)
-                    .bind(
-                        "fos.tos.locations",
-                        org.springframework.boot.context.properties.bind.Bindable.mapOf(
-                            String.class, String.class))
-                    .orElse(Map.of());
-            positionKey = positions.getFirst();
-            String expected = locations.get(positionKey);
-            if (expected == null) throw new FosException(409, "UNMAPPED_REAL_POSITION");
-            try {
-              var mapped = mapper.readTree(expected);
-              for (var detail : v.json().get("jobDetails"))
-                if (!mapped.equals(detail.get("fromPosition")))
-                  throw new FosException(409, "jobDetails.fromPosition: real position mismatch");
-            } catch (java.io.IOException ex) {
-              throw new FosException(409, "INVALID_POSITION_CONFIGURATION");
-            }
+            var position = realPosition(v.vehicleId());
+            positionKey = position.key();
+            for (var detail : v.json().get("jobDetails"))
+              if (!position.value().equals(detail.get("fromPosition")))
+                throw new FosException(409, "Position changed. Preview the job again.");
           }
           // Refuse reusing an identity for another destination, including ordinary API jobs.
           var prior =

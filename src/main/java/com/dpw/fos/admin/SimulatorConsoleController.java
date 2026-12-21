@@ -53,7 +53,7 @@ public class SimulatorConsoleController {
       @RequestParam String mode,
       @RequestParam long revision,
       Authentication auth) {
-    return console.dispatch(payload, mode, revision, auth.getName());
+    return console.dispatch(console.prepareDraft(payload, mode), mode, revision, auth.getName());
   }
 
   @PostMapping("/session")
