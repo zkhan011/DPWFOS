@@ -41,8 +41,8 @@ class SimulatorConsoleTest {
         new MockEnvironment()
             .withProperty("fos.simulator.real-fms-allowed-hosts", "localhost,fms.example.test");
     env.setActiveProfiles("local");
-    env.setProperty(
-        "fos.tos.locations[TEST]",
+    var mappings = mock(com.dpw.fos.tos.LocationMappings.class);
+    when(mappings.resolve("TEST")).thenReturn(
         mapper.readTree(payload()).at("/jobDetails/0/fromPosition").toString());
     when(db.queryForList(
             contains("tos_vehicle_position"), eq(String.class), eq("REAL-TRUCK-1")))
@@ -63,7 +63,7 @@ class SimulatorConsoleTest {
                 "test-password-only"),
             fos,
             env,
-            mapper);
+            mapper, mappings);
     doAnswer(
             i ->
                 ((TransactionCallback<?>) i.getArgument(0))

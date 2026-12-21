@@ -53,3 +53,35 @@ document.getElementById('manual-position')?.addEventListener('submit', async eve
     output.textContent = 'Unable to verify the result. Refresh before trying again.';
   }
 });
+
+const mappingForm = document.getElementById('location-mapping');
+mappingForm.elements.type.addEventListener('change', () => {
+  mappingForm.elements.bay.required = mappingForm.elements.type.value === 'YARD';
+});
+mappingForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const output = document.getElementById('mapping-result');
+  const data = new URLSearchParams(new FormData(mappingForm));
+  const button = mappingForm.querySelector('button');
+  button.disabled = true;
+  try {
+    const response = await fetch(mappingForm.action, {method: 'POST', body: data});
+    if (response.redirected) {
+      output.textContent = 'Sign in again to approve the mapping.';
+      return;
+    }
+    const result = await response.json();
+    if (!response.ok) {
+      output.textContent = result.error === 'LOCATION_ALREADY_MAPPED'
+        ? 'This position already has a mapping. Existing mappings cannot be overwritten here.'
+        : 'Check the position key, crane or block ID, bay and lane. ' + (result.error || '');
+      return;
+    }
+    location.replace(location.pathname + '#positions');
+    if (!location.search) location.reload();
+  } catch {
+    output.textContent = 'Unable to verify the result. Refresh and check approved mappings.';
+  } finally {
+    button.disabled = false;
+  }
+});

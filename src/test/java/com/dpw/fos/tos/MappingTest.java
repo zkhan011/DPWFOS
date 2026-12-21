@@ -63,7 +63,9 @@ class MappingTest {
   }
 
   private final TosRules rules = rules();
-  private final JobMapper mapper = new JobMapper(RecapClient.JSON, rules);
+  private final JobMapper mapper = new JobMapper(RecapClient.JSON, rules,
+      new LocationMappings(mock(org.springframework.jdbc.core.JdbcTemplate.class), rules,
+          new ContractValidator(TestProperties.create())));
 
   private JobMapper.Mapping map(ObjectNode row) {
     return mapper.map(List.of(new SourceRow(row)), mapper.current("QC01"));

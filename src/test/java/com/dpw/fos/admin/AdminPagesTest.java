@@ -254,7 +254,11 @@ class AdminPagesTest {
     var result = get("/admin/tos");
     assertEquals(200, result.statusCode());
     assertTrue(result.body().contains("Preview TOS Jobs"));
+    assertTrue(result.body().contains("Approve a location mapping"));
+    var prefilled = get("/admin/tos?positionKey=Berth-4%2F07");
+    assertTrue(prefilled.body().contains("value=\"Berth-4/07\""));
     assertEquals(403, post("/admin/tos/poll", "preview=false").statusCode());
+    assertEquals(403, post("/admin/tos/location-mapping", "currentPos=QC01").statusCode());
     assertEquals(403, post("/admin/tos/manual-position", "vehicle=T1&currentPos=QC01").statusCode());
     assertEquals(403, post("/admin/tos/simulate", "payload={}").statusCode());
   }

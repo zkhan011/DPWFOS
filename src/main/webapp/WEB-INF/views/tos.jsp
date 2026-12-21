@@ -40,7 +40,23 @@
 </section>
 <section class="panel" id="positions"><h2>Vehicle sessions and positions</h2>
 <p>FOS uses the last known real position after ${freshSeconds} seconds without an update. Verify the vehicle’s actual location before confirming a missing or outdated position. Confirmation can release waiting jobs.</p>
-<c:choose><c:when test="${empty locations}"><p>Configure fos.tos.locations to enable manual confirmation.</p></c:when>
+<h3>Approve a location mapping</h3>
+<p>Use the exact currentPos reported by FMS. A mapping applies to all vehicles reporting this key and can release held jobs on the next poll. Only map a key that uniquely identifies a location. Do not map generic values such as UNKNOWN.</p>
+<form id="location-mapping" action="<c:url value='/admin/tos/location-mapping'/>" method="post">
+<input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}">
+<label>VehicleStatus currentPos<input name="currentPos" list="observed-keys" maxlength="128" required value="<c:out value='${param.positionKey}'/>"></label>
+<datalist id="observed-keys"><c:forEach var="row" items="${positions}"><c:if test="${row.origin == 'REAL' and not empty row.current_pos}"><option value="<c:out value='${row.current_pos}'/>"><c:out value="${row.vehicle_id}"/></option></c:if></c:forEach></datalist>
+<label>Position type<select name="type" required><option value="">Choose type</option><option value="QC">Quay crane</option><option value="YARD">Yard</option></select></label>
+<label>Crane ID or yard block ID<input name="facility" required maxlength="128"></label>
+<label>Bay (required for yard)<input name="bay" maxlength="128"></label>
+<label>Lane number<input name="lane" required maxlength="128"></label>
+<label><input type="checkbox" name="approved" value="true" required> I verified this location for every vehicle using this key.</label>
+<button type="submit">Approve mapping</button></form>
+<p id="mapping-result" role="status"></p>
+<c:if test="${not empty savedMappings}"><details><summary>Admin-approved mappings</summary>
+<c:forEach var="entry" items="${savedMappings}"><p><strong><c:out value="${entry.position_key}"/></strong> · <c:out value="${entry.detail}"/> · <c:out value="${entry.approved_by}"/></p></c:forEach></details></c:if>
+<h3>Confirm a vehicle position</h3>
+<c:choose><c:when test="${empty locations}"><p>Approve a mapping above to enable manual confirmation.</p></c:when>
 <c:otherwise><form id="manual-position" action="<c:url value='/admin/tos/manual-position'/>" method="post">
 <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}">
 <label>Logged-in real vehicle ID<input name="vehicle" required maxlength="128" list="real-vehicles"></label>

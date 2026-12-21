@@ -208,9 +208,9 @@ public class ContractValidator {
             && (!w.isIntegralNumber() || !w.canConvertToInt() || w.intValue() < 0))
           throw new InvalidJob("weight");
         branch = ".fromPosition";
-        position(d.get("fromPosition"));
+        validatePosition(d.get("fromPosition"));
         branch = ".toPosition";
-        position(d.get("toPosition"));
+        validatePosition(d.get("toPosition"));
         branch = "";
         str(d, "conePlan");
         str(d, "pow");
@@ -310,7 +310,7 @@ public class ContractValidator {
     return n;
   }
 
-  private void position(JsonNode n) {
+  public void validatePosition(JsonNode n) {
     object(n, "type yardPosition cranePosition");
     en(n, "type", "YARD QC");
     boolean y = n.get("type").asText().equals("YARD");
