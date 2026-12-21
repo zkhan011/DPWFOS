@@ -26,6 +26,7 @@ public record TosRules(
     String pageParameter,
     String pagesPointer,
     @DefaultValue("100") int maxPages,
+    boolean recapLoadPickup,
     String assignmentField,
     String revisionField,
     String priorityField,
@@ -44,6 +45,7 @@ public record TosRules(
     Set<String> completionStatuses,
     Set<String> operationalUpdates) {
   public TosRules {
+    if (assignmentField != null && assignmentField.isBlank()) assignmentField = null;
     if (concurrency < 1
         || concurrency > 16
         || batchSize < 1

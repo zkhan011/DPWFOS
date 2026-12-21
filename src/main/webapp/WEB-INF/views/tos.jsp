@@ -34,7 +34,7 @@
 <p class="notice" id="test-reason" hidden></p>
 <a id="last-receipt" data-base="<c:url value='/admin/messages/'/>" hidden>View previous request and FMS response</a>
 <div class="test-grid"><div><h3>TOS output · Recap rows</h3><pre id="source-json"></pre></div>
-<div><h3>FMS input · VehicleJob</h3><pre id="target-json"></pre></div></div>
+<div><h3 id="target-label">FMS input · VehicleJob</h3><pre id="target-json"></pre></div></div>
 <p class="fine">Only agreed Recap fields appear here. FOS generates preview IDs and timestamps. The FMS panel shows the proposed request. Open <a href="<c:url value='/admin/messages'/>">Message history</a> to inspect the receiver response after sending.</p>
 <div id="trace"><h3>Field mapping</h3><div class="table-wrap"><table><thead><tr><th>TOS field or rule</th><th>Input</th><th>FMS field</th><th>Output</th></tr></thead><tbody id="mapping-table"></tbody></table></div></div>
 </div>
@@ -55,6 +55,7 @@
 <p>Recap <c:out value="${source}"/> · Authorization header configured <c:out value="${auth}"/></p>
 <p>FMS <c:out value="${receiver}"/> · <a href="<c:url value='/admin/endpoints'/>">Endpoint settings</a></p>
 <p role="status"><c:out value="${issue}"/> · Deployment enabled ${enabled} · Dispatch enabled ${dispatch} · Rule version <c:out value="${version}"/></p>
+<c:if test="${pickup}"><p class="notice">Single LOAD pickup rule enabled. Only one non-twin pickup per container and vessel visit is supported. Other moves require a configured assignment field.</p></c:if>
 <c:if test="${not empty missing}"><p class="notice">Review configuration for <c:out value="${missing}"/></p></c:if>
 <form method="post" class="inline-form" action="<c:url value='/admin/tos/settings'/>">
 <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}">
