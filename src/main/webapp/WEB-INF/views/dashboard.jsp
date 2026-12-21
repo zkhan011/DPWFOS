@@ -25,7 +25,13 @@
 <div><h3>Vehicle login status</h3><label>Logged-in vehicle<select id="live-vehicle"><option value="">Waiting for logins…</option></select></label>
 <button type="button" id="apply-vehicle">Apply vehicle to draft</button>
 <form id="sim-session"><label>Simulated vehicle<input id="sim-vehicle" value="SIM-TRUCK-01" maxlength="128" required></label><button name="action" value="IN" type="submit">Simulate login</button><button name="action" value="OUT" type="submit">Simulate logout</button><label>currentPos<input id="sim-pos" value="QC01"></label><button type="button" id="sim-status">Simulate VehicleStatus</button></form>
-<p class="fine">Real status comes only from accepted FMS login/logout events. A simulated login cannot authorize a real-FMS job.</p></div></div>
+<div id="real-position" hidden>
+<p id="last-position" class="fine"></p>
+<label>Verified currentPos for selected vehicle<input id="real-pos" maxlength="128" placeholder="Exact configured location key"></label>
+<button type="button" id="confirm-position">Confirm real position</button>
+<a href="<c:url value='/admin/tos#positions'/>" target="_blank" rel="noopener">View mapped locations</a>
+</div>
+<p class="fine">Real login requires an accepted FMS event. A simulated login cannot authorize a real-FMS job.</p></div></div>
 <div class="table-wrap"><table><thead><tr><th>Source</th><th>Vehicle</th><th>Status</th><th>Operator</th><th>Event time</th></tr></thead><tbody id="vehicle-status"></tbody></table></div>
 <p>Disabling the simulator pauses queued simulator deliveries. In-flight requests can finish.</p>
 <form id="job-editor">

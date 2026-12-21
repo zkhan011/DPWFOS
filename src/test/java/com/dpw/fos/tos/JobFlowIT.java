@@ -105,6 +105,61 @@ class JobFlowIT {
         "{}");
   }
 
+  void confirm(String vehicle, String key) {
+    var admin = new TosAdmin(db, rules, new JobMapper(json, rules), poller, processor(), null,
+        inbox, json, endpoints, null);
+    var actor = mock(org.springframework.security.core.Authentication.class);
+    when(actor.getName()).thenReturn("dispatcher");
+    tx.executeWithoutResult(ignored -> admin.manualPosition(vehicle, key, actor));
+  }
+
+  void status(String key) throws Exception {
+    var status = SimulationPayloads.create(json, "vehicle-status", UUID.randomUUID().toString(), "T1", "");
+    status.put("currentPos", key);
+    inbox.accept(MessageType.VEHICLE_STATUS,
+        validator.validate(MessageType.VEHICLE_STATUS, json.writeValueAsBytes(status)), "{}");
+  }
+
+  @Test
+  void missingPositionCanBeConfirmedAndUsedForDispatch() throws Exception {
+    db.update("DELETE FROM tos_vehicle_position");
+    assertEquals("UNMAPPED_REAL_POSITION",
+        assertThrows(FosException.class, () -> confirm("T1", "UNKNOWN")).code);
+    assertEquals("VEHICLE_NOT_LOGGED_IN",
+        assertThrows(FosException.class, () -> confirm("SIM-T", "QC01")).code);
+    confirm("T1", "QC01");
+    var saved = db.queryForMap("SELECT * FROM tos_vehicle_position");
+    assertEquals("dispatcher", saved.get("manual_by"));
+    assertTrue(db.queryForObject("SELECT EXISTS(SELECT 1 FROM audit_event WHERE action='MANUAL_POSITION' AND actor='dispatcher')", Boolean.class));
+    status(null);
+    assertEquals(saved, db.queryForMap("SELECT * FROM tos_vehicle_position"));
+    poller.cycle(true, false);
+    assertEquals(1, commands());
+    var delivery = new DeliveryRepository(db, tx, TestProperties.create());
+    var work = delivery.claim("FMS", UUID.randomUUID()).orElseThrow();
+    assertTrue(delivery.positionReady(work));
+    status("QC02");
+    assertFalse(delivery.positionReady(work));
+    assertNull(db.queryForMap("SELECT * FROM tos_vehicle_position").get("manual_by"));
+  }
+
+  @Test
+  void missingTelemetryDoesNotRefreshOldPosition() throws Exception {
+    assertEquals("NEWER_OR_FRESH_POSITION_EXISTS",
+        assertThrows(FosException.class, () -> confirm("T1", "QC01")).code);
+    db.update("UPDATE tos_vehicle_position SET event_time=now()-interval '5 minutes'");
+    var old = db.queryForMap("SELECT * FROM tos_vehicle_position");
+    status(null);
+    assertEquals(old, db.queryForMap("SELECT * FROM tos_vehicle_position"));
+    assertEquals("HOLD_FOR_REVIEW", poller.cycle(true, false).getFirst().status());
+    confirm("T1", "QC01");
+    poller.cycle(true, false);
+    assertEquals(1, commands());
+    event("T1", "OUT");
+    assertEquals("VEHICLE_NOT_LOGGED_IN",
+        assertThrows(FosException.class, () -> confirm("T1", "QC01")).code);
+  }
+
   @Test
   void allowlistDeniesUnknownAndRevokesActiveSession() throws Exception {
     int before = db.queryForObject("SELECT count(*) FROM message_inbox", Integer.class);

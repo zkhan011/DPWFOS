@@ -32,3 +32,24 @@ poll.addEventListener('submit', async event => {
     buttons.forEach(button => { button.disabled = false; });
   }
 });
+
+document.getElementById('manual-position')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const data = new URLSearchParams(new FormData(form));
+  const output = document.getElementById('position-result');
+  if (!window.confirm(`Confirm ${data.get('vehicle')} is now at ${data.get('currentPos')}? This can release waiting jobs.`)) return;
+  try {
+    const response = await fetch(form.action, {method: 'POST', body: data});
+    if (response.redirected) return void (output.textContent = 'Sign in again to confirm the position.');
+    const result = await response.json();
+    if (!response.ok) {
+      output.textContent = result.error || 'Position could not be confirmed.';
+      return;
+    }
+    location.hash = 'positions';
+    location.reload();
+  } catch {
+    output.textContent = 'Unable to verify the result. Refresh before trying again.';
+  }
+});

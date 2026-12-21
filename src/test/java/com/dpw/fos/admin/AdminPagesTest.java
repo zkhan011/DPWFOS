@@ -255,6 +255,7 @@ class AdminPagesTest {
     assertEquals(200, result.statusCode());
     assertTrue(result.body().contains("Preview TOS Jobs"));
     assertEquals(403, post("/admin/tos/poll", "preview=false").statusCode());
+    assertEquals(403, post("/admin/tos/manual-position", "vehicle=T1&currentPos=QC01").statusCode());
     assertEquals(403, post("/admin/tos/simulate", "payload={}").statusCode());
   }
 

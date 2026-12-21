@@ -56,6 +56,12 @@
       : dirty ? 'Save FMS settings before sending.' : !snapshot.enabled ? 'Enable the simulator module first.'
       : !loggedIn ? 'Payload vehicleId must match a vehicle logged in for the selected FMS mode.'
       : `Ready: ${vehicle} → ${settings.mode === 'REAL' ? settings.fms_url : 'simulated FMS'}. Payload is validated again before acceptance.`;
+    const selected = snapshot?.vehicles.find(v => v.origin === 'REAL' && v.vehicle_id === select.value && v.eligible);
+    el('real-position').hidden = settings?.mode !== 'REAL' || dirty;
+    el('confirm-position').disabled = !connected || !selected || dirty;
+    el('last-position').textContent = selected?.current_pos
+      ? `Last known: ${selected.current_pos} · ${selected.manual_by ? 'Manual' : 'VehicleStatus'} · ${new Date(selected.observed).toLocaleString()}`
+      : selected ? 'No position recorded.' : 'Choose a logged-in vehicle first.';
     el('sim-session').hidden = settings?.mode === 'REAL';
     el('mock-options').hidden = settings?.mode === 'REAL';
     const auto = document.querySelector('form[action$="/admin/simulator/run"] button');
@@ -86,6 +92,18 @@
   editor.addEventListener('input', draftChanged);
   el('input-kind').addEventListener('change', draftChanged);
   el('mock-response').addEventListener('change', draftChanged);
+  select.addEventListener('change', () => { el('real-pos').value = ''; updateGate(); });
+  el('confirm-position').onclick = async () => {
+    const vehicle = select.value, currentPos = el('real-pos').value.trim();
+    if (!currentPos) return result('Enter a verified location key from TOS job orders.');
+    if (!window.confirm(`Confirm ${vehicle} is now at ${currentPos}? This can release waiting jobs.`)) return;
+    try {
+      const saved = await request('/manual-position', {vehicle, currentPos}, tosBase);
+      result(`Recorded ${vehicle} at ${currentPos}. Valid for ${saved.freshSeconds} seconds. Check fromPosition before sending.`);
+      el('real-pos').value = '';
+      await refresh();
+    } catch (error) { result(error.message); }
+  };
   el('sim-status').onclick = async () => {
     try {
       await request('/position', {vehicle: el('sim-vehicle').value, currentPos: el('sim-pos').value}, tosBase);
