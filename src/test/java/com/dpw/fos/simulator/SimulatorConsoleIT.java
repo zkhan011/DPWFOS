@@ -82,7 +82,8 @@ class SimulatorConsoleIT {
                 "integration-test-password"),
             fos,
             env,
-            mapper);
+            mapper, new com.dpw.fos.tos.LocationMappings(db,
+                mock(com.dpw.fos.tos.TosRules.class), validator));
     modules.set("simulator", true, "test", "integration test");
     console.configure("REAL", "http://localhost:19090/jobs", false, 0, "test");
     var job = SimulationPayloads.create(mapper, "vehicle-job", "SIM-REAL-JOB", "TRUCK-1", "JOB-1");
@@ -98,9 +99,13 @@ class SimulatorConsoleIT {
         "REAL_POSITION_REQUIRED",
         assertThrows(FosException.class, () -> console.dispatch(job.toString(), "REAL", 1, "test"))
             .code);
-    env.setProperty("fos.tos.locations[QC01]", job.at("/jobDetails/0/fromPosition").toString());
+
     tx.executeWithoutResult(ignored -> inbox.confirmPosition("TRUCK-1", "QC01", "test", 30));
     db.update("UPDATE tos_vehicle_position SET event_time=now()-interval '2 hours'");
+    assertEquals("UNMAPPED_REAL_POSITION",
+        assertThrows(FosException.class, () -> console.prepareDraft(job.toString(), "REAL")).code);
+    db.update("INSERT INTO tos_location_mapping(position_key,from_position,approved_by) VALUES('QC01',?::jsonb,'test')",
+        job.at("/jobDetails/0/fromPosition").toString());
     var live = mapper.valueToTree(console.snapshot()).at("/vehicles/0");
     assertEquals("QC01", live.path("current_pos").asText());
     assertEquals("test", live.path("manual_by").asText());

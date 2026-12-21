@@ -111,3 +111,14 @@ For an eligible real vehicle, FOS uses the latest stored mapped position for eve
 In **Admin → TOS job orders → Vehicle sessions and positions**, enter the logged-in vehicle ID, choose the approved `fos.tos.locations` key and select **Confirm real position**. In **Real FMS** mode you can also select the vehicle and choose the location beside the draft. Preview the job to check the mapped `fromPosition`. FOS resolves it again at submission, replacing any draft value and preserving `toPosition`. A newer VehicleStatus takes priority over the previous observation.
 
 The admin form posts `vehicle` and `currentPos` to `/admin/tos/manual-position` with the session CSRF token. FOS audits the operator and position locally. It creates no synthetic FMS event. The confirmation can release waiting jobs immediately. A recent observation is protected from manual changes for `fos.tos.fresh-seconds` (default 30 seconds). If no position has ever been recorded, confirm it manually and poll held Recap rows again. If no locations appear, configure the approved mappings first.
+
+### Approve an unmapped currentPos
+
+Apply Flyway V11 and ensure the runtime role has SELECT and INSERT on `tos_location_mapping`. Open **Admin → TOS job orders → Vehicle sessions and positions**. The Real FMS simulator's mapping link opens the same page with the reported key filled in. Check the key against the latest real observation.
+
+1. Use the exact VehicleStatus `currentPos`, including case and punctuation. The vehicle ID identifies the reporting vehicle. It is not the location key.
+2. Verify that this key always represents one location across the fleet. For QC, enter the crane ID and lane, plus bay if applicable. For YARD, enter the block ID, bay and lane. Preserve leading zeros.
+3. Confirm the mapping and click **Approve mapping**. This is a fleet-wide change. Automatic polling can use the mapping immediately. If the key is ambiguous, correct the source data instead.
+4. Preview the job and verify each `fromPosition` before sending. If no observation exists, use **Confirm real position** separately.
+
+FOS records the approving admin and timestamp. The form cannot overwrite an existing mapping. Deployment mappings from `fos.tos.locations` take precedence over database mappings. No restart is required for new admin approvals. Approval alone does not create a VehicleStatus or update an observation timestamp.

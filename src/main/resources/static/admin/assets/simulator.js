@@ -32,7 +32,7 @@
     if (!response.ok) {
       const hints = {
         REAL_POSITION_REQUIRED: 'No usable position. Select the logged-in vehicle, choose its location and click Confirm real position.',
-        UNMAPPED_REAL_POSITION: 'The position has no approved mapping. Check fos.tos.locations.',
+        UNMAPPED_REAL_POSITION: 'Open TOS job orders and approve the reported currentPos under Vehicle sessions and positions.',
         NEWER_OR_FRESH_POSITION_EXISTS: 'A recent position already exists. Review the live position before sending.'
       };
       throw new Error(hints[body.error] || body.error || ('Request failed: HTTP ' + response.status));
@@ -53,17 +53,25 @@
     }
   }
   function updateGate() {
-    let vehicle;
+    let vehicle, needsPosition;
     try { const job = JSON.parse(editor.value);
+      needsPosition = raw() || job.jobState === 'DISPATCH';
       vehicle = raw() ? job.recapObjs.recapObj[0].che_carry : job.vehicleId; } catch (_) { /* backend performs full validation */ }
     const settings = snapshot?.settings;
     const loggedIn = snapshot?.vehicles.some(v => v.vehicle_id === vehicle && v.origin === settings.mode && v.eligible === true);
-    send.disabled = !connected || !snapshot?.enabled || dirty || sending || !loggedIn;
+    const reported = snapshot?.vehicles.find(v => v.origin === 'REAL' && v.vehicle_id === vehicle)?.current_pos;
+    const unmapped = settings?.mode === 'REAL' && needsPosition && reported && !snapshot.locationKeys.includes(reported);
+    const missing = settings?.mode === 'REAL' && needsPosition && !reported;
+    send.disabled = Boolean(unmapped || missing) || !connected || !snapshot?.enabled || dirty || sending || !loggedIn;
     el('dispatch-hint').textContent = !connected ? 'Live status unavailable. Sending is disabled.'
       : dirty ? 'Save FMS settings before sending.' : !snapshot.enabled ? 'Enable the simulator module first.'
       : !loggedIn ? 'Payload vehicleId must match a vehicle logged in for the selected FMS mode.'
+      : unmapped ? `${vehicle} · currentPos "${reported}" needs an approved location mapping. Open the mapping link beside the vehicle selector.`
+      : missing ? `${vehicle} has no position. Confirm a location before dispatch.`
       : `Ready: ${vehicle} → ${settings.mode === 'REAL' ? settings.fms_url : 'simulated FMS'}. Payload is validated again before acceptance.`;
     const selected = snapshot?.vehicles.find(v => v.origin === 'REAL' && v.vehicle_id === select.value && v.eligible);
+    const key = unmapped ? reported : selected?.current_pos;
+    el('mapping-link').href = tosBase + (key ? '?positionKey=' + encodeURIComponent(key) : '') + '#positions';
     el('real-position').hidden = settings?.mode !== 'REAL' || dirty;
     el('confirm-position').disabled = !connected || !selected || dirty;
     el('last-position').textContent = selected?.current_pos
@@ -81,7 +89,7 @@
         result('FMS settings changed in another session. Your edits are preserved. Reload settings before saving; your old revision will be rejected.');
       if (JSON.stringify(snapshot?.locationKeys) !== JSON.stringify(data.locationKeys)) {
         const keys = data.locationKeys || [];
-        el('real-pos').replaceChildren(new Option(keys.length ? 'Choose location' : 'Configure fos.tos.locations first', ''),
+        el('real-pos').replaceChildren(new Option(keys.length ? 'Choose location' : 'Approve a mapping first', ''),
           ...keys.map(key => new Option(key, key)));
       }
       snapshot = data; if (!dirty) revision = data.settings.revision; connected = true;

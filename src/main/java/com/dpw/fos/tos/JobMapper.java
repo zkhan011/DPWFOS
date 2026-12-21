@@ -13,7 +13,10 @@ class JobMapper {
   private final ObjectMapper json;
   private final TosRules r;
 
-  JobMapper(ObjectMapper json, TosRules rules) {
+  private final LocationMappings locations;
+
+  JobMapper(ObjectMapper json, TosRules rules, LocationMappings locations) {
+    this.locations = locations;
     this.json = json;
     this.r = rules;
   }
@@ -30,7 +33,9 @@ class JobMapper {
   }
 
   ObjectNode current(String currentPos) {
-    String position = mapped(r.locations(), currentPos, "VehicleStatus.currentPos");
+    String position = locations.resolve(currentPos);
+    if (position == null || position.isBlank())
+      throw new Hold("VehicleStatus.currentPos: approved mapping required for " + currentPos);
     try {
       var node = json.readTree(position);
       if (node instanceof ObjectNode obj) return obj;

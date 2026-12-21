@@ -25,6 +25,7 @@ public class TosAdmin {
   private final PollConnection connection;
   private final TosRules r;
   private final JobMapper jobMapper;
+  private final LocationMappings mappings;
   private final TosPoller poller;
   private final JobIngestion jobs;
   private final SimulatorConsole simulator;
@@ -42,7 +43,9 @@ public class TosAdmin {
       InboxRepository inbox,
       ObjectMapper json,
       EndpointSettings endpoints,
-      PollConnection connection) {
+      PollConnection connection,
+      LocationMappings mappings) {
+    this.mappings = mappings;
     this.connection = connection;
     this.db = db;
     this.r = rules;
@@ -58,7 +61,10 @@ public class TosAdmin {
   @GetMapping
   public String view(Model model) {
     model.addAttribute("section", "tos");
-    model.addAttribute("locations", r.locations() == null ? Set.of() : new TreeSet<>(r.locations().keySet()));
+    var keys = mappings.keys();
+    model.addAttribute("locations", keys);
+    model.addAttribute("savedMappings", db.queryForList(
+        "SELECT position_key,from_position::text AS detail,approved_by FROM tos_location_mapping ORDER BY position_key"));
     model.addAttribute("freshSeconds", r.freshSeconds());
     model.addAttribute(
         "control",
@@ -120,7 +126,7 @@ ORDER BY revision DESC LIMIT 100
     if (r.conePlan() == null) missing.add("cone-plan");
     if (r.twinFlags() == null) missing.add("twin-flags");
     if (r.vehiclePositions() == null) missing.add("vehicle-positions");
-    if (r.locations() == null) missing.add("locations");
+    if (keys.isEmpty()) missing.add("locations");
     if (r.destinations() == null) missing.add("destinations");
     if (r.pools() == null) missing.add("pools");
     if (r.yardGrammar() == null) missing.add("yard-grammar");
@@ -222,6 +228,24 @@ CROSS JOIN operational_policy ORDER BY s.event_time DESC LIMIT 100
       @RequestParam String vehicle, @RequestParam String currentPos, Authentication auth) {
     simulator.status(vehicle, currentPos, auth.getName());
     return Map.of("accepted", true);
+  }
+
+  @PostMapping("/location-mapping")
+  @Transactional
+  @ResponseBody
+  public Object approveMapping(
+      @RequestParam String currentPos,
+      @RequestParam String type,
+      @RequestParam String facility,
+      @RequestParam(defaultValue = "") String bay,
+      @RequestParam String lane,
+      @RequestParam boolean approved,
+      Authentication auth) {
+    if (!approved) throw new FosException(400, "CONFIRM_LOCATION_MAPPING");
+    String actor = auth.getName();
+    String position = mappings.approve(currentPos, type, facility, bay, lane, actor);
+    inbox.audit(actor, "APPROVE_LOCATION", null, currentPos + " " + position, "ACCEPTED");
+    return Map.of("currentPos", currentPos);
   }
 
   @PostMapping("/manual-position")

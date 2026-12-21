@@ -31,6 +31,7 @@ class JobFlowIT {
   final ObjectMapper json = RecapClient.JSON;
   final ContractValidator validator = new ContractValidator(TestProperties.create());
   InboxRepository inbox;
+  final LocationMappings mappings = new LocationMappings(db, rules, validator);
   TosPoller poller;
   ObjectNode row;
 
@@ -65,7 +66,7 @@ class JobFlowIT {
 
   JobIngestion processor() {
     return new JobIngestion(
-        db, rules, new JobMapper(json, rules), validator, inbox, null, endpoints);
+        db, rules, new JobMapper(json, rules, mappings), validator, inbox, null, endpoints);
   }
 
   void event(String vehicle, String action) throws Exception {
@@ -105,9 +106,13 @@ class JobFlowIT {
         "{}");
   }
 
+  TosAdmin admin() {
+    return new TosAdmin(db, rules, new JobMapper(json, rules, mappings), poller, processor(), null,
+        inbox, json, endpoints, null, mappings);
+  }
+
   void confirm(String vehicle, String key) {
-    var admin = new TosAdmin(db, rules, new JobMapper(json, rules), poller, processor(), null,
-        inbox, json, endpoints, null);
+    var admin = admin();
     var actor = mock(org.springframework.security.core.Authentication.class);
     when(actor.getName()).thenReturn("dispatcher");
     tx.executeWithoutResult(ignored -> admin.manualPosition(vehicle, key, actor));
@@ -118,6 +123,41 @@ class JobFlowIT {
     status.put("currentPos", key);
     inbox.accept(MessageType.VEHICLE_STATUS,
         validator.validate(MessageType.VEHICLE_STATUS, json.writeValueAsBytes(status)), "{}");
+  }
+
+  @Test
+  void approveMissingLocationAndDispatchWithoutRestart() throws Exception {
+    var actor = mock(org.springframework.security.core.Authentication.class);
+    when(actor.getName()).thenReturn("dispatcher");
+    var admin = admin();
+    assertEquals("LOCATION_ALREADY_MAPPED", assertThrows(FosException.class,
+        () -> admin.approveMapping("QC01", "QC", "QC04", "", "01", true, actor)).code);
+    assertThrows(FosException.class,
+        () -> admin.approveMapping("unknown", "QC", "QC04", "", "01", true, actor));
+    when(rules.locations()).thenReturn(null);
+    String key = "Berth-4/07";
+    status(key);
+    assertEquals("HOLD_FOR_REVIEW", poller.cycle(true, false).getFirst().status());
+    assertThrows(FosException.class,
+        () -> admin.approveMapping(key, "YARD", "B04", "", "01", true, actor));
+    assertThrows(FosException.class,
+        () -> admin.approveMapping(key, "QC", "QC04", "", "01", false, actor));
+    assertNull(mappings.resolve(key));
+    tx.executeWithoutResult(ignored ->
+        admin.approveMapping(key, "QC", "QC04", "", "01", true, actor));
+    assertTrue(mappings.keys().contains(key));
+    assertNull(mappings.resolve(key.toLowerCase(Locale.ROOT)));
+    assertThrows(FosException.class,
+        () -> admin.approveMapping(key, "QC", "QC05", "", "02", true, actor));
+    var result = poller.cycle(true, false).getFirst();
+    assertEquals("QUEUED", result.status());
+    assertEquals("QC04", result.payload().at("/jobDetails/0/fromPosition/cranePosition/QCId").asText());
+    assertEquals("dispatcher", db.queryForObject(
+        "SELECT approved_by FROM tos_location_mapping WHERE position_key=?", String.class, key));
+    assertThrows(FosException.class,
+        () -> admin.approveMapping("YARD1", "YARD", "", "07", "02", true, actor));
+    admin.approveMapping("YARD1", "YARD", "B04", "07", "02", true, actor);
+    assertEquals("07", json.readTree(mappings.resolve("YARD1")).at("/yardPosition/bay").asText());
   }
 
   @Test

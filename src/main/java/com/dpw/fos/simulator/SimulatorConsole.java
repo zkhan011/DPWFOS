@@ -4,6 +4,7 @@ import com.dpw.fos.config.FosProperties;
 import com.dpw.fos.contract.ContractValidator;
 import com.dpw.fos.domain.*;
 import com.dpw.fos.modules.ModuleControl;
+import com.dpw.fos.tos.LocationMappings;
 import com.dpw.fos.persistence.InboxRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -27,6 +28,7 @@ public class SimulatorConsole {
   private final FosProperties fos;
   private final Environment env;
   private final ObjectMapper mapper;
+  private final LocationMappings locations;
 
   public SimulatorConsole(
       JdbcTemplate db,
@@ -37,7 +39,9 @@ public class SimulatorConsole {
       SimulatorProperties simulator,
       FosProperties fos,
       Environment env,
-      ObjectMapper mapper) {
+      ObjectMapper mapper,
+      LocationMappings locations) {
+    this.locations = locations;
     this.db = db;
     this.tx = tx;
     this.validator = validator;
@@ -123,7 +127,7 @@ public class SimulatorConsole {
         "enabled",
         modules.enabled("simulator"),
         "locationKeys",
-        new TreeSet<>(locations().keySet()),
+        locations.keys(),
         "vehicles",
         db.queryForList(
             "SELECT s.origin,s.vehicle_id,s.action,s.user_id,s.user_name,s.event_time,s.received_at,"
@@ -160,13 +164,6 @@ public class SimulatorConsole {
     }
   }
 
-  private Map<String, String> locations() {
-    return org.springframework.boot.context.properties.bind.Binder.get(env)
-        .bind("fos.tos.locations",
-            org.springframework.boot.context.properties.bind.Bindable.mapOf(String.class, String.class))
-        .orElse(Map.of());
-  }
-
   private record Position(String key, ObjectNode value) {}
 
   private Position realPosition(String vehicle) {
@@ -177,7 +174,7 @@ public class SimulatorConsole {
         """, String.class, vehicle);
     if (rows.isEmpty()) throw new FosException(409, "REAL_POSITION_REQUIRED");
     String key = rows.getFirst();
-    String mapped = locations().get(key);
+    String mapped = locations.resolve(key);
     if (mapped == null) throw new FosException(409, "UNMAPPED_REAL_POSITION");
     try {
       if (mapper.readTree(mapped) instanceof ObjectNode value) return new Position(key, value);

@@ -30,7 +30,7 @@
 <p id="last-position" class="fine"></p>
 <label>Verified currentPos for selected vehicle<select id="real-pos"><option value="">Choose location</option></select></label>
 <button type="button" id="confirm-position">Confirm real position</button>
-<a href="<c:url value='/admin/tos#positions'/>" target="_blank" rel="noopener">View mapped locations</a>
+<a id="mapping-link" href="<c:url value='/admin/tos#positions'/>" target="_blank" rel="noopener">Approve or view location mappings</a>
 </div>
 <p class="fine">Real login requires an accepted FMS event. A simulated login cannot authorize a real-FMS job.</p></div></div>
 <div class="table-wrap"><table><thead><tr><th>Source</th><th>Vehicle</th><th>Status</th><th>Operator</th><th>Event time</th></tr></thead><tbody id="vehicle-status"></tbody></table></div>
