@@ -99,13 +99,17 @@ class SimulatorConsoleIT {
         assertThrows(FosException.class, () -> console.dispatch(job.toString(), "REAL", 1, "test"))
             .code);
     env.setProperty("fos.tos.locations[QC01]", job.at("/jobDetails/0/fromPosition").toString());
+    tx.executeWithoutResult(ignored -> inbox.confirmPosition("TRUCK-1", "QC01", "test", 30));
+    var live = mapper.valueToTree(console.snapshot()).at("/vehicles/0");
+    assertEquals("QC01", live.path("current_pos").asText());
+    assertEquals("test", live.path("manual_by").asText());
+    var receipt = console.dispatch(job.toString(), "REAL", 1, "test");
     var position = SimulationPayloads.create(mapper, "vehicle-status", "REAL-POS", "TRUCK-1", "");
     position.put("currentPos", "QC01");
     inbox.accept(
         MessageType.VEHICLE_STATUS,
         validator.validate(MessageType.VEHICLE_STATUS, mapper.writeValueAsBytes(position)),
         "{}");
-    var receipt = console.dispatch(job.toString(), "REAL", 1, "test");
     assertEquals(
         receipt.receiptId(), console.dispatch(job.toString(), "REAL", 1, "test").receiptId());
     var deliveries = new DeliveryRepository(db, tx, fos);

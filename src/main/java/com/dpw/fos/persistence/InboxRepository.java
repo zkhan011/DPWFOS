@@ -90,10 +90,13 @@ VALUES(?,?,?,?,?,?,?,?,?::jsonb,?,?::jsonb,'development-v1') ON CONFLICT(source,
   }
 
   public static void recordPosition(JdbcTemplate db, String origin, Validated v) {
+    String position = v.json().path("currentPos").textValue();
+    // A GPS-only status neither erases nor refreshes the last business position.
+    if (position == null || position.isBlank()) return;
     db.update(
         """
         INSERT INTO tos_vehicle_position(origin,vehicle_id,event_time,current_pos) VALUES(?,?,?,?)
-        ON CONFLICT(origin,vehicle_id) DO UPDATE SET event_time=excluded.event_time,
+        ON CONFLICT(origin,vehicle_id) DO UPDATE SET event_time=excluded.event_time, manual_by=NULL,
         current_pos=CASE WHEN excluded.event_time=tos_vehicle_position.event_time
           AND excluded.current_pos IS DISTINCT FROM tos_vehicle_position.current_pos THEN NULL
           ELSE excluded.current_pos END
@@ -102,7 +105,39 @@ VALUES(?,?,?,?,?,?,?,?,?::jsonb,?,?::jsonb,'development-v1') ON CONFLICT(source,
         origin,
         v.vehicleId(),
         v.time(),
-        v.json().path("currentPos").textValue());
+        position);
+  }
+
+  // Called inside the admin transaction. Serialize with logout and profile revocation.
+  public void confirmPosition(String vehicle, String position, String actor, int freshSeconds) {
+    lockSession("REAL", vehicle);
+    if (!Boolean.TRUE.equals(
+        db.queryForObject(
+            """
+            SELECT EXISTS(SELECT 1 FROM vehicle_session s JOIN fms_vehicle_profile f
+              USING(vehicle_id,user_id)
+              WHERE s.origin='REAL' AND s.vehicle_id=? AND s.action='IN' AND f.enabled
+                AND s.event_time>clock_timestamp()-
+                  (SELECT session_ttl_seconds FROM operational_policy WHERE id=1)*interval '1 second')
+            """,
+            Boolean.class,
+            vehicle))) throw new FosException(409, "VEHICLE_NOT_LOGGED_IN");
+    int saved =
+        db.update(
+            """
+            INSERT INTO tos_vehicle_position AS p(origin,vehicle_id,event_time,current_pos,manual_by)
+            VALUES('REAL',?,clock_timestamp(),?,?)
+            ON CONFLICT(origin,vehicle_id) DO UPDATE SET
+              event_time=excluded.event_time,current_pos=excluded.current_pos,manual_by=excluded.manual_by
+            WHERE p.event_time < excluded.event_time AND
+              (p.current_pos IS NULL OR p.event_time < excluded.event_time-?*interval '1 second')
+            """,
+            vehicle,
+            position,
+            actor,
+            freshSeconds);
+    if (saved == 0) throw new FosException(409, "NEWER_OR_FRESH_POSITION_EXISTS");
+    audit(actor, "MANUAL_POSITION", null, vehicle + " currentPos=" + position, "ACCEPTED");
   }
 
   private void lockSession(String origin, String vehicle) {

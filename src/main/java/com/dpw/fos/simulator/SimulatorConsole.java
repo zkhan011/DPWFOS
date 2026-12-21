@@ -122,13 +122,14 @@ public class SimulatorConsole {
         modules.enabled("simulator"),
         "vehicles",
         db.queryForList(
-            "SELECT origin,vehicle_id,action,user_id,user_name,event_time,received_at, CASE WHEN"
-                + " action='IN' AND event_time>clock_timestamp()-((SELECT session_ttl_seconds FROM"
+            "SELECT s.origin,s.vehicle_id,s.action,s.user_id,s.user_name,s.event_time,s.received_at,"
+                + " p.current_pos,p.event_time AS observed,p.manual_by, CASE WHEN"
+                + " action='IN' AND s.event_time>clock_timestamp()-((SELECT session_ttl_seconds FROM"
                 + " operational_policy WHERE id=1)*interval '1 second') THEN true ELSE false END AS"
                 + " eligible, CASE WHEN action='OUT' THEN 'Logged out' WHEN"
-                + " event_time<=clock_timestamp()-((SELECT session_ttl_seconds FROM"
+                + " s.event_time<=clock_timestamp()-((SELECT session_ttl_seconds FROM"
                 + " operational_policy WHERE id=1)*interval '1 second') THEN 'Session expired' ELSE"
-                + " 'Logged in' END AS session_status FROM vehicle_session ORDER BY received_at"
+                + " 'Logged in' END AS session_status FROM vehicle_session s LEFT JOIN tos_vehicle_position p USING(origin,vehicle_id) ORDER BY received_at"
                 + " DESC LIMIT 500"),
         "events",
         db.queryForList(

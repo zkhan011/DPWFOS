@@ -38,6 +38,20 @@
 <a class="button" href="<c:url value='/admin#simulator'/>">Simulated TOS · real or mock FMS</a>
 <a href="<c:url value='/admin#modules'/>">Simulator controls</a>
 </section>
+<section class="panel" id="positions"><h2>Vehicle sessions and positions</h2>
+<p>Verify the vehicle’s actual location before confirming a missing or stale position. Confirmation can release waiting jobs and expires after ${freshSeconds} seconds.</p>
+<c:choose><c:when test="${empty locations}"><p>Configure fos.tos.locations to enable manual confirmation.</p></c:when>
+<c:otherwise><form id="manual-position" action="<c:url value='/admin/tos/manual-position'/>" method="post">
+<input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}">
+<label>Logged-in real vehicle ID<input name="vehicle" required maxlength="128" list="real-vehicles"></label>
+<datalist id="real-vehicles"><c:forEach var="row" items="${positions}"><c:if test="${row.origin == 'REAL' and row.eligible}"><option value="<c:out value='${row.vehicle_id}'/>"></option></c:if></c:forEach></datalist>
+<label>Verified currentPos<select name="currentPos" required><option value="">Choose location</option>
+<c:forEach var="key" items="${locations}"><option><c:out value="${key}"/></option></c:forEach></select></label>
+<button type="submit">Confirm real position</button></form>
+<p id="position-result" role="status"></p></c:otherwise></c:choose>
+<div class="table-wrap"><table><thead><tr><th>Origin</th><th>Vehicle</th><th>Session</th><th>Eligible</th><th>Last known</th><th>Source</th><th>Observed</th><th>Fresh at page load</th></tr></thead><tbody>
+<c:forEach var="row" items="${positions}"><tr><td>${row.origin}</td><td><c:out value="${row.vehicle_id}"/></td><td>${row.action} ${row.event_time}</td><td>${row.eligible}</td><td><c:out value="${row.current_pos}"/></td><td><c:choose><c:when test="${not empty row.manual_by}">Manual · <c:out value="${row.manual_by}"/></c:when><c:when test="${not empty row.current_pos}">VehicleStatus</c:when></c:choose></td><td>${row.observed}</td><td>${row.fresh}</td></tr></c:forEach>
+</tbody></table></div></section>
 <section class="panel"><h2>Assignment history</h2>
 <div class="table-wrap"><table><thead><tr><th>Origin</th><th>Vehicle</th><th>Source assignment</th><th>Revision</th><th>Job</th><th>Latest stage or command</th></tr></thead><tbody>
 <c:forEach var="row" items="${assignments}"><tr><td><c:out value="${row.origin}"/></td><td><c:out value="${row.vehicle_id}"/></td><td><c:out value="${row.source_id}"/></td><td>${row.revision}</td><td>${row.job_id}</td><td><c:out value="${row.last_state}"/></td></tr></c:forEach>
@@ -50,8 +64,5 @@
 </tbody></table></div><p>Open a receipt for the outbound payload, attempts, FMS responses and recovery actions.</p></section>
 <section class="panel"><h2>Hold history</h2><c:if test="${empty holds}"><p>No held rows.</p></c:if>
 <c:forEach var="row" items="${holds}"><details><summary>${row.last_seen} · <c:out value="${row.origin}"/> · <c:out value="${row.vehicle_id}"/> · <c:out value="${row.source_id}"/> · <c:out value="${row.reason}"/></summary><pre><c:out value="${row.raw_source}"/></pre></details></c:forEach></section>
-<section class="panel"><h2>Vehicle sessions and positions</h2><div class="table-wrap"><table><thead><tr><th>Origin</th><th>Vehicle</th><th>Session</th><th>Eligible</th><th>Position</th><th>Observed</th><th>Fresh</th></tr></thead><tbody>
-<c:forEach var="row" items="${positions}"><tr><td>${row.origin}</td><td><c:out value="${row.vehicle_id}"/></td><td>${row.action} ${row.event_time}</td><td>${row.eligible}</td><td><c:out value="${row.current_pos}"/></td><td>${row.observed}</td><td>${row.fresh}</td></tr></c:forEach>
-</tbody></table></div></section>
 <script src="<c:url value='/admin/assets/tos.js'/>" defer></script>
 <%@ include file="operations-footer.jspf" %>

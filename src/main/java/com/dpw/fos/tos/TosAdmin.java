@@ -24,6 +24,7 @@ public class TosAdmin {
   private final JdbcTemplate db;
   private final PollConnection connection;
   private final TosRules r;
+  private final JobMapper jobMapper;
   private final TosPoller poller;
   private final JobIngestion jobs;
   private final SimulatorConsole simulator;
@@ -34,6 +35,7 @@ public class TosAdmin {
   TosAdmin(
       JdbcTemplate db,
       TosRules rules,
+      JobMapper jobMapper,
       TosPoller poller,
       JobIngestion jobs,
       SimulatorConsole simulator,
@@ -44,6 +46,7 @@ public class TosAdmin {
     this.connection = connection;
     this.db = db;
     this.r = rules;
+    this.jobMapper = jobMapper;
     this.poller = poller;
     this.jobs = jobs;
     this.simulator = simulator;
@@ -55,6 +58,8 @@ public class TosAdmin {
   @GetMapping
   public String view(Model model) {
     model.addAttribute("section", "tos");
+    model.addAttribute("locations", r.locations() == null ? Set.of() : new TreeSet<>(r.locations().keySet()));
+    model.addAttribute("freshSeconds", r.freshSeconds());
     model.addAttribute(
         "control",
         db.queryForMap("SELECT *,coalesce(lease_until>now(),false) AS running FROM tos_control"));
@@ -135,8 +140,8 @@ JOIN delivery d USING(receipt_id) ORDER BY i.received_at DESC LIMIT 50
         "positions",
         db.queryForList(
             """
-SELECT s.origin,s.vehicle_id,s.action,s.event_time,p.current_pos,p.event_time AS observed,
-p.event_time BETWEEN now()-?*interval '1 second' AND now() AS fresh,
+SELECT s.origin,s.vehicle_id,s.action,s.event_time,p.current_pos,p.manual_by,p.event_time AS observed,
+p.current_pos IS NOT NULL AND p.event_time BETWEEN now()-?*interval '1 second' AND now() AS fresh,
 s.action='IN' AND s.event_time>now()-session_ttl_seconds*interval '1 second' AS eligible
 FROM vehicle_session s LEFT JOIN tos_vehicle_position p USING(origin,vehicle_id)
 CROSS JOIN operational_policy ORDER BY s.event_time DESC LIMIT 100
@@ -217,6 +222,22 @@ CROSS JOIN operational_policy ORDER BY s.event_time DESC LIMIT 100
       @RequestParam String vehicle, @RequestParam String currentPos, Authentication auth) {
     simulator.status(vehicle, currentPos, auth.getName());
     return Map.of("accepted", true);
+  }
+
+  @PostMapping("/manual-position")
+  @ResponseBody
+  @Transactional
+  public Object manualPosition(
+      @RequestParam String vehicle, @RequestParam String currentPos, Authentication auth) {
+    if (vehicle.isBlank() || vehicle.length() > 128 || currentPos.isBlank() || currentPos.length() > 128)
+      throw new FosException(400, "INVALID_POSITION_REQUEST");
+    try {
+      jobMapper.current(currentPos);
+    } catch (SourceRow.Hold ex) {
+      throw new FosException(400, "UNMAPPED_REAL_POSITION");
+    }
+    inbox.confirmPosition(vehicle, currentPos, auth.getName(), r.freshSeconds());
+    return Map.of("vehicle", vehicle, "currentPos", currentPos, "freshSeconds", r.freshSeconds());
   }
 
   @PostMapping("/simulate")
