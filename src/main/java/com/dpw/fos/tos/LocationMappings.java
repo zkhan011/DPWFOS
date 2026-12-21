@@ -1,5 +1,7 @@
 package com.dpw.fos.tos;
 
+import com.dpw.fos.config.ConfigUpdate;
+
 import com.dpw.fos.contract.ContractValidator;
 import com.dpw.fos.domain.FosException;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -10,7 +12,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class LocationMappings {
   private final JdbcTemplate db;
-  private final TosRules rules;
+  private volatile TosRules rules;
   private final ContractValidator validator;
 
   public LocationMappings(JdbcTemplate db, TosRules rules, ContractValidator validator) {
@@ -58,5 +60,10 @@ public class LocationMappings {
         """, key, position.toString(), actor);
     if (inserted == 0) throw new FosException(409, "LOCATION_ALREADY_MAPPED");
     return position.toString();
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (change.isTos()) rules = change.tos();
   }
 }

@@ -1,5 +1,7 @@
 package com.dpw.fos.tos;
 
+import com.dpw.fos.config.ConfigUpdate;
+
 import static com.dpw.fos.tos.SourceRow.Hold;
 
 import com.dpw.fos.admin.EndpointSettings;
@@ -35,10 +37,19 @@ class JobIngestion {
       String reason,
       String jobId,
       UUID receiptId,
-      JsonNode payload) {}
+      JsonNode payload,
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      List<JsonNode> sourceRows,
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      Map<String,String> mapping) {
+    Result(String sourceId, String vehicleId, String status, String reason, String jobId,
+           UUID receiptId, JsonNode payload) {
+      this(sourceId, vehicleId, status, reason, jobId, receiptId, payload, null, null);
+    }
+  }
 
   private final JdbcTemplate db;
-  private final TosRules r;
+  private volatile TosRules r;
   private final JobMapper mapper;
   private final ContractValidator validator;
   private final InboxRepository inbox;
@@ -64,6 +75,26 @@ class JobIngestion {
 
   @Transactional
   public List<Result> process(List<JsonNode> source, Route route, boolean preview) {
+    return process(source, route, preview, null);
+  }
+
+  // Synthetic keys are only used by this read-only entry point.
+  List<Result> testRows(List<JsonNode> source, String position) {
+    return process(source, new Route("TEST", "SIMULATED", 0, "preview"),
+        true, position);
+  }
+
+  private List<Result> process(List<JsonNode> source, Route route, boolean preview, String testPosition) {
+    var lock = ConfigUpdate.RULES.readLock();
+    lock.lock();
+    try {
+      return group(source, route, preview, testPosition);
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  private List<Result> group(List<JsonNode> source, Route route, boolean preview, String testPosition) {
     Map<String, List<SourceRow>> groups = new TreeMap<>();
     List<Result> results = new ArrayList<>();
     Set<String> columns = new HashSet<>(List.of(RecapClient.COLUMNS.split(",")));
@@ -94,7 +125,7 @@ class JobIngestion {
     for (var entry : groups.entrySet()) {
       var rows = entry.getValue().stream().distinct().toList();
       try {
-        results.add(assignment(entry.getKey(), rows, route, preview));
+        results.add(assignment(entry.getKey(), rows, route, preview, testPosition));
       } catch (Hold h) {
         results.add(review(entry.getKey(), rows, route, preview, h.getMessage()));
       }
@@ -120,7 +151,8 @@ class JobIngestion {
           reason,
           raw);
     }
-    return new Result(key, vehicle, "HOLD_FOR_REVIEW", reason, null, null, null);
+    return new Result(key, vehicle, "HOLD_FOR_REVIEW", reason, null, null, null,
+        preview ? rows.stream().map(SourceRow::raw).toList() : null, null);
   }
 
   private ArrayNode array(List<SourceRow> rows) {
@@ -129,7 +161,7 @@ class JobIngestion {
     return a;
   }
 
-  private Result assignment(String key, List<SourceRow> input, Route route, boolean preview) {
+  private Result assignment(String key, List<SourceRow> input, Route route, boolean preview, String testPosition) {
     var rows =
         input.stream().sorted(Comparator.comparing(x -> x.require("container_number"))).toList();
     var first = rows.getFirst();
@@ -148,7 +180,7 @@ class JobIngestion {
           "SELECT pg_advisory_xact_lock(hashtextextended(?,0)) IS NULL",
           Boolean.class,
           "tos-assignment:" + route.origin() + ":" + key);
-    var prior =
+    List<Map<String,Object>> prior = testPosition != null ? List.of() :
         db.queryForList(
             "SELECT *,business::text AS saved FROM tos_assignment WHERE origin=? AND source_id=?",
             route.origin(),
@@ -160,7 +192,7 @@ class JobIngestion {
         previous == null ? null : ((java.sql.Timestamp) previous.get("revision")).toInstant();
     if (clock != null && revision.toInstant().isBefore(clock))
       throw new Hold("source revision: stale");
-    var positions =
+    var positions = testPosition != null ? List.of(testPosition) :
         db.queryForList(
             """
             SELECT current_pos FROM tos_vehicle_position WHERE origin=? AND vehicle_id=?
@@ -177,6 +209,11 @@ class JobIngestion {
           : "VehicleStatus.currentPos: missing or stale");
     var m = mapper.map(rows, mapper.current(positions.getFirst()));
     var business = m.business();
+    var source = preview ? rows.stream().map(SourceRow::raw).toList() : null;
+    var mapping = preview ? Map.of(
+        "assignment", r.assignmentField(), "revision", r.revisionField(), "priority", r.priorityField(),
+        "destination", r.destinations().get(type + "-" + first.status()),
+        "position", positions.getFirst(), "version", r.version() == null ? "1" : r.version()) : null;
     var comparable = business.deepCopy();
     comparable.withArray("jobDetails").forEach(d -> ((ObjectNode) d).remove("fromPosition"));
     comparable.put("lifecycle", m.lifecycle());
@@ -193,7 +230,7 @@ class JobIngestion {
       if (old.equals(comparable)) {
         if (!preview && revision.toInstant().isAfter(clock))
           db.update("UPDATE tos_assignment SET revision=? WHERE job_id=?", revision, job);
-        return new Result(key, vehicle, "UNCHANGED", null, job.toString(), last, null);
+        return new Result(key, vehicle, "UNCHANGED", null, job.toString(), last, null, source, mapping);
       }
       if (revision.toInstant().equals(clock))
         throw new Hold("source revision: conflicting snapshot");
@@ -206,7 +243,7 @@ class JobIngestion {
       throw new Hold("source assignment: move type or container membership changed");
     if (state.equals("INPROGRESS")) {
       if (!preview) save(route, key, vehicle, job, revision, comparable, state, last);
-      return new Result(key, vehicle, state, null, job.toString(), last, null);
+      return new Result(key, vehicle, state, null, job.toString(), last, null, source, mapping);
     }
     if (!state.equals("DISPATCH") && last == null)
       throw new Hold("jobState: no previously dispatched assignment");
@@ -237,7 +274,7 @@ class JobIngestion {
     } catch (FosException ex) {
       throw new Hold("VehicleJob: " + ex.code);
     }
-    if (preview) return new Result(key, vehicle, "MAPPED", null, job.toString(), null, business);
+    if (preview) return new Result(key, vehicle, "MAPPED", null, job.toString(), null, business, source, mapping);
     if (route.simulatorMode() == null) {
       if (!r.dispatchEnabled()) throw new Hold("dispatch-enabled: automatic delivery disabled");
       try {
@@ -271,6 +308,18 @@ class JobIngestion {
     return new Result(key, vehicle, "QUEUED", null, job.toString(), receipt.receiptId(), business);
   }
 
+  List<Result> sample(List<JsonNode> rows, String position) throws java.io.IOException {
+    var sources = new org.springframework.boot.env.YamlPropertySourceLoader().load("examples",
+        new org.springframework.core.io.ClassPathResource("application-tos-demo.yml"));
+    var demo = new org.springframework.boot.context.properties.bind.Binder(
+        org.springframework.boot.context.properties.source.ConfigurationPropertySources.from(sources))
+        .bindOrCreate("fos.tos", TosRules.class);
+    if (!demo.locations().containsKey(position)) throw new FosException(400, "USE_DEMO_POSITION_QC01");
+    var exampleMapper = new JobMapper(RecapClient.JSON, demo, new LocationMappings(db, demo, validator));
+    return new JobIngestion(db, demo, exampleMapper, validator, inbox, null, endpoints)
+        .testRows(rows, position);
+  }
+
   private Set<String> containers(JsonNode business) {
     Set<String> numbers = new HashSet<>();
     for (var detail : business.path("jobDetails"))
@@ -301,5 +350,10 @@ revision=excluded.revision,business=excluded.business,last_state=excluded.last_s
         business.toString(),
         state,
         receipt);
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (change.isTos()) r = change.tos();
   }
 }

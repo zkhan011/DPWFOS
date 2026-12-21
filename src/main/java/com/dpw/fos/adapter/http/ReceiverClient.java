@@ -1,5 +1,6 @@
 package com.dpw.fos.adapter.http;
 
+import com.dpw.fos.config.ConfigUpdate;
 import com.dpw.fos.config.FosProperties;
 import com.dpw.fos.persistence.DeliveryRepository.Work;
 import com.fasterxml.jackson.databind.*;
@@ -12,7 +13,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class ReceiverClient {
-  private final FosProperties p;
+  private volatile FosProperties p;
   private final ObjectMapper mapper;
   private final HttpClient client;
   private final com.dpw.fos.admin.EndpointSettings endpoints;
@@ -21,7 +22,7 @@ public class ReceiverClient {
   private String realFmsToken = "";
 
   @org.springframework.beans.factory.annotation.Value("${fos.simulator.available:false}")
-  private boolean simulatorAvailable;
+  private volatile boolean simulatorAvailable;
 
   public record Outcome(
       String state,
@@ -222,5 +223,11 @@ public class ReceiverClient {
       }
     }
     return backoff(attempt);
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (change.group().equals("Delivery")) p = change.fos();
+    if (change.group().equals("Simulator")) simulatorAvailable = change.simulator().available();
   }
 }

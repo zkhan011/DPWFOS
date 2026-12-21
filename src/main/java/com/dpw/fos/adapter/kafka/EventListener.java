@@ -8,19 +8,16 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.security.*;
 import java.util.*;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
-import org.springframework.stereotype.Component;
 
-@Component
-@ConditionalOnProperty(name = "fos.kafka.enabled", havingValue = "true")
 public class EventListener {
   private final AcceptanceService acceptance;
   private final ContractValidator validator;
   private final JdbcTemplate db;
-  private final FosProperties p;
+  private volatile FosProperties p;
+
+  void limits(FosProperties next) { p = next; }
   private final ObjectMapper mapper;
   private final KafkaMessageLog journal;
 
@@ -39,12 +36,10 @@ public class EventListener {
     this.journal = journal;
   }
 
-  @KafkaListener(topics = "${fos.kafka.yard-topic}")
   public void yard(ConsumerRecord<String, byte[]> r, Acknowledgment ack) {
     consume(MessageType.YARD_EVENT, r, ack);
   }
 
-  @KafkaListener(topics = "${fos.kafka.operation-topic}")
   public void operation(ConsumerRecord<String, byte[]> r, Acknowledgment ack) {
     consume(MessageType.OPERATION_STATUS, r, ack);
   }

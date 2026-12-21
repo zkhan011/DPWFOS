@@ -1,5 +1,7 @@
 package com.dpw.fos.tos;
 
+import com.dpw.fos.config.ConfigUpdate;
+
 import com.dpw.fos.admin.EndpointSettings;
 import com.dpw.fos.domain.FosException;
 import com.dpw.fos.persistence.InboxRepository;
@@ -19,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class PollConnection {
   private final JdbcTemplate db;
-  private final TosRules rules;
+  private volatile TosRules rules;
   private final EndpointSettings endpoints;
   private final InboxRepository inbox;
   private final String key;
@@ -227,5 +229,10 @@ class PollConnection {
         names,
         encrypted);
     inbox.audit(actor, "TOS_CONNECTION", null, action, "OK");
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (change.isTos()) rules = change.tos();
   }
 }

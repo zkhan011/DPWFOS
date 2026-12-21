@@ -1,5 +1,7 @@
 package com.dpw.fos.simulator;
 
+import com.dpw.fos.config.ConfigUpdate;
+
 import com.dpw.fos.domain.FosException;
 import com.dpw.fos.modules.ModuleControl;
 import com.fasterxml.jackson.databind.*;
@@ -17,7 +19,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class SimulatorPlugin {
-  private final SimulatorProperties p;
+  private volatile SimulatorProperties p;
   private final ModuleControl controls;
   private final ObjectMapper mapper;
   private final KafkaTemplate<String, byte[]> kafka;
@@ -302,5 +304,18 @@ public class SimulatorPlugin {
     }
     jobs.shutdownNow();
     httpPool.shutdownNow();
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (!change.group().equals("Simulator")) return;
+    synchronized (this) {
+      if (server != null && (!change.simulator().available() || p.port() != change.simulator().port())) {
+        server.stop(0);
+        server = null;
+        state = "DISABLED";
+      }
+      p = change.simulator();
+    }
   }
 }

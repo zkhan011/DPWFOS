@@ -1,5 +1,7 @@
 package com.dpw.fos.application;
 
+import com.dpw.fos.config.ConfigUpdate;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -8,7 +10,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class OperationsLogRetention {
   private final JdbcTemplate db;
-  private final int days;
+  private volatile int days;
 
   public OperationsLogRetention(
       JdbcTemplate db, @Value("${fos.operations-log.payload-retention-days:7}") int days) {
@@ -46,5 +48,11 @@ UPDATE delivery_attempt SET response_body=NULL WHERE attempt_id IN (
  AND NOT i.legal_hold LIMIT 500)
 """,
         days);
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (change.group().equals("Delivery"))
+      days = change.environment().getProperty("fos.operations-log.payload-retention-days", Integer.class, 7);
   }
 }

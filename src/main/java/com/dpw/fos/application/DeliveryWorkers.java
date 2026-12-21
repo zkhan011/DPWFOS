@@ -1,5 +1,7 @@
 package com.dpw.fos.application;
 
+import com.dpw.fos.config.ConfigUpdate;
+
 import com.dpw.fos.adapter.http.ReceiverClient;
 import com.dpw.fos.adapter.http.ReceiverClient.Outcome;
 import com.dpw.fos.config.FosProperties;
@@ -10,20 +12,20 @@ import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
 import org.slf4j.*;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 @Component
-@ConditionalOnProperty(name = "fos.workers.enabled", havingValue = "true")
 public class DeliveryWorkers {
+  @org.springframework.beans.factory.annotation.Value("${fos.workers.enabled:false}")
+  private volatile boolean enabled = true;
   private static final Logger log = LoggerFactory.getLogger(DeliveryWorkers.class);
   private final Map<String, ThreadPoolExecutor> pools = new HashMap<>();
   private final Map<String, Instant> openUntil = new ConcurrentHashMap<>();
   private final Map<String, Integer> failures = new ConcurrentHashMap<>();
   private final DeliveryRepository repo;
   private final ReceiverClient client;
-  private final FosProperties p;
+  private volatile FosProperties p;
   private final MeterRegistry metrics;
   private final UUID owner = UUID.randomUUID();
 
@@ -47,6 +49,7 @@ public class DeliveryWorkers {
 
   @Scheduled(fixedDelayString = "${fos.workers.poll-ms:100}")
   public void tick() {
+    if (!enabled) return;
     pools.forEach(
         (target, pool) -> {
           if (Instant.now().isBefore(openUntil.getOrDefault(target, Instant.EPOCH))) return;
@@ -119,5 +122,18 @@ public class DeliveryWorkers {
         pool.shutdownNow();
         Thread.currentThread().interrupt();
       }
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (!change.group().equals("Delivery")) return;
+    int size = change.fos().concurrencyPerTarget();
+    pools.values().forEach(pool -> {
+      if (size > pool.getMaximumPoolSize()) pool.setMaximumPoolSize(size);
+      pool.setCorePoolSize(size);
+      pool.setMaximumPoolSize(size);
+    });
+    p = change.fos();
+    enabled = change.enabled("fos.workers.enabled");
   }
 }

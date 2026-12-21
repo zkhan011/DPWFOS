@@ -1,5 +1,7 @@
 package com.dpw.fos.uitv;
 
+import com.dpw.fos.config.ConfigUpdate;
+
 import com.dpw.fos.modules.ModuleControl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rabbitmq.client.*;
@@ -11,7 +13,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class UitvBridge {
-  private final UitvProperties p;
+  private volatile UitvProperties p;
   private final UitvTransformer transformer;
   private final ModuleControl controls;
   private final ObjectMapper mapper;
@@ -82,6 +84,7 @@ public class UitvBridge {
   }
 
   private void consume() {
+    var settings = p;
     state = "CONNECTING";
     try {
       if (p.username().isBlank() || p.password().isBlank())
@@ -111,7 +114,7 @@ public class UitvBridge {
         ch.addReturnListener((code, text, exchange, key, properties, body) -> returned.set(true));
         state = "RUNNING";
         error = "";
-        while (wanted && !Thread.currentThread().isInterrupted()) {
+        while (wanted && settings == p && !Thread.currentThread().isInterrupted()) {
           GetResponse message = ch.basicGet(p.inputQueue(), false);
           if (message == null) {
             Thread.sleep(250);
@@ -171,5 +174,15 @@ public class UitvBridge {
     wanted = false;
     closeConnection();
     executor.shutdownNow();
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (!change.group().equals("UITV")) return;
+    synchronized (this) {
+      wanted = false;
+      closeConnection();
+      p = change.uitv();
+    }
   }
 }

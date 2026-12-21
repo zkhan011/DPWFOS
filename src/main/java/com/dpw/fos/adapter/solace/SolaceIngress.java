@@ -1,5 +1,6 @@
 package com.dpw.fos.adapter.solace;
 
+import com.dpw.fos.config.ConfigUpdate;
 import com.dpw.fos.config.FosProperties;
 import com.dpw.fos.contract.ContractValidator;
 import com.dpw.fos.domain.*;
@@ -13,8 +14,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class SolaceIngress {
-  private final SolaceProperties p;
-  private final FosProperties fos;
+  private volatile SolaceProperties p;
+
+  void useBroker(SolaceProperties broker) { p = broker; }
+  private volatile FosProperties fos;
   private final ContractValidator validator;
   private final InboxRepository inbox;
   private final JdbcTemplate db;
@@ -147,5 +150,10 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
     } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException(e);
     }
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (change.group().equals("Delivery")) fos = change.fos();
   }
 }

@@ -1,5 +1,7 @@
 package com.dpw.fos.tos;
 
+import com.dpw.fos.config.ConfigUpdate;
+
 import com.dpw.fos.admin.EndpointSettings;
 import com.dpw.fos.domain.FosException;
 import com.dpw.fos.persistence.InboxRepository;
@@ -23,7 +25,7 @@ import org.springframework.web.bind.annotation.*;
 public class TosAdmin {
   private final JdbcTemplate db;
   private final PollConnection connection;
-  private final TosRules r;
+  private volatile TosRules r;
   private final JobMapper jobMapper;
   private final LocationMappings mappings;
   private final TosPoller poller;
@@ -222,6 +224,28 @@ CROSS JOIN operational_policy ORDER BY s.event_time DESC LIMIT 100
     return details ? poller.report(true, preview) : poller.cycle(true, preview);
   }
 
+  @GetMapping("/example")
+  @ResponseBody
+  public JsonNode example() throws java.io.IOException {
+    try (var input = new org.springframework.core.io.ClassPathResource("simulator/tos-recap.json").getInputStream()) {
+      return RecapClient.JSON.readTree(input);
+    }
+  }
+
+  @PostMapping("/test")
+  @ResponseBody
+  public Object test(@RequestParam String payload, @RequestParam String position,
+      @RequestParam String rules, Authentication auth) throws java.io.IOException {
+    if (payload.length() > 262144) throw new FosException(413, "PAYLOAD_TOO_LARGE");
+    if (position.isBlank() || position.length() > 128) throw new FosException(400, "POSITION_REQUIRED");
+    if (!Set.of("active", "example").contains(rules)) throw new FosException(400, "INVALID_RULES");
+    var rows = RecapClient.envelope(RecapClient.JSON.readTree(payload));
+    inbox.audit(auth.getName(), "TOS_TEST", null, rules, "PREVIEW");
+    var results = rules.equals("example") ? jobs.sample(rows, position)
+        : jobs.testRows(rows, position);
+    return Map.of("rowsReceived", rows.size(), "results", results);
+  }
+
   @PostMapping("/position")
   @ResponseBody
   public Object position(
@@ -362,5 +386,10 @@ CROSS JOIN operational_policy ORDER BY s.event_time DESC LIMIT 100
   @ExceptionHandler(com.fasterxml.jackson.core.JsonProcessingException.class)
   public ResponseEntity<?> invalid() {
     return ResponseEntity.badRequest().body(Map.of("error", "Invalid JSON or duplicate keys"));
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (change.isTos()) r = change.tos();
   }
 }

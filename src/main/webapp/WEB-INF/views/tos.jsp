@@ -2,7 +2,44 @@
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <%@ include file="operations-header.jspf" %>
 <div class="page-title"><h1>TOS job orders</h1></div>
-<section class="panel"><h2>Polling connection</h2>
+<section class="panel" id="test-jobs">
+<div class="section-title"><div><p class="eyebrow">TOS → FOS → FMS</p><h2>Test job mapping</h2></div>
+<span class="pill">Preview only · No FMS delivery</span></div>
+<p>Compare each Recap assignment with the VehicleJob FOS would send. A preview never queues a job or changes a vehicle position. Scheduled polling runs independently.</p>
+<form id="preview-form" method="post" action="<c:url value='/admin/tos/test'/>" data-example="<c:url value='/admin/tos/example'/>">
+<input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}">
+<div class="test-grid">
+<label>Source<select id="preview-source"><option value="sim">Simulated TOS · editable Recap</option><option value="real">Real TOS · live Recap query</option></select></label>
+<label id="rule-picker">Mapping rules<select name="rules" id="test-rules"><option value="example">Example rules · isolated test</option><option value="active">Active FOS rules</option></select></label>
+</div>
+<div id="test-edit">
+<label>Test vehicle position key<input name="position" id="test-position" list="test-keys" maxlength="128" value="QC01" required></label>
+<datalist id="test-keys"><c:forEach items="${locations}" var="loc"><option value="<c:out value='${loc}'/>"></option></c:forEach></datalist>
+<p class="fine" id="rules-help">Example rules use QC01. This position applies to all test rows. Switch to active rules to check your own mappings.</p>
+<label>Simulated TOS output<textarea rows="9" name="payload" id="test-input" spellcheck="false" required maxlength="262144"></textarea></label>
+<div class="inline-form"><label>Example move<select id="test-move"><option value="DSCH">Discharge · DSCH</option><option value="LOAD">Load · LOAD</option><option value="YARD">Yard move · YARD</option></select></label>
+<button type="button" id="reset-test">Load example</button></div>
+</div>
+<div id="real-help" hidden>
+<p><strong>${count} eligible vehicles</strong> · <c:out value="${source}"/></p>
+<p>Uses the saved connection, latest vehicle positions and active rules. Check <a href="#connection">polling settings</a> if no vehicles appear.</p>
+<c:if test="${!enabled or !control.adapter_enabled}"><p class="notice">Enable TOS processing in Configuration and the adapter below to query real TOS. You can leave scheduling and dispatch off.</p></c:if>
+</div>
+<button class="primary" id="run-preview" data-real="${enabled and control.adapter_enabled}">Preview simulated TOS</button>
+<a class="button" href="<c:url value='/admin/configuration'/>">Edit configuration</a>
+</form>
+<p id="test-summary" role="status"></p>
+<div id="comparison" hidden>
+<label>Assignment<select id="assignment-list"></select></label>
+<p class="notice" id="test-reason" hidden></p>
+<a id="last-receipt" data-base="<c:url value='/admin/messages/'/>" hidden>View previous request and FMS response</a>
+<div class="test-grid"><div><h3>TOS output · Recap rows</h3><pre id="source-json"></pre></div>
+<div><h3>FMS input · VehicleJob</h3><pre id="target-json"></pre></div></div>
+<p class="fine">Only agreed Recap fields appear here. FOS generates preview IDs and timestamps. The FMS panel shows the proposed request. Open <a href="<c:url value='/admin/messages'/>">Message history</a> to inspect the receiver response after sending.</p>
+<div id="trace"><h3>Field mapping</h3><div class="table-wrap"><table><thead><tr><th>TOS field or rule</th><th>Input</th><th>FMS field</th><th>Output</th></tr></thead><tbody id="mapping-table"></tbody></table></div></div>
+</div>
+</section>
+<section class="panel" id="connection"><h2>Polling connection</h2>
 <p>Paste the base URL or a Recap Listing URL with its generated query. FOS builds fresh filters for eligible vehicles.</p>
 <form method="post" action="<c:url value='/admin/tos/connection'/>">
 <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}">
@@ -30,8 +67,8 @@
 <form id="tos-poll" action="<c:url value='/admin/tos/poll'/>" method="post">
 <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}">
 <button ${!enabled or !control.adapter_enabled ? 'disabled' : ''} name="preview" value="true">Preview TOS Jobs</button>
-<button ${!enabled or !control.adapter_enabled ? 'disabled' : ''} name="preview" value="false" class="primary">Poll Now</button></form>
-<c:if test="${!enabled}"><p class="fine">Real TOS polling is disabled in this deployment. Use the simulator below for local jobs.</p></c:if>
+<button ${!enabled or !control.adapter_enabled ? 'disabled' : ''} name="preview" value="false" class="primary">Poll now · Process jobs</button></form>
+<c:if test="${!enabled}"><p class="fine">Real TOS polling is disabled in this deployment. Use the simulated preview above for a local test.</p></c:if>
 <pre id="poll-output" role="status"></pre>
 <p>Disabling polling lets the current cycle finish. Committed jobs continue through delivery workers.</p>
 <p>Simulator enabled ${sim.enabled} · FMS mode <c:out value="${sim.mode}"/> <c:if test="${sim.mode == 'REAL'}"><c:out value="${sim.fms_url}"/></c:if></p>

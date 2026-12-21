@@ -1,5 +1,6 @@
 package com.dpw.fos.adapter.kafka;
 
+import com.dpw.fos.config.ConfigUpdate;
 import com.dpw.fos.config.FosProperties;
 import com.dpw.fos.domain.MessageType;
 import java.security.*;
@@ -12,8 +13,10 @@ import org.springframework.stereotype.Service;
 @Service
 public class KafkaMessageLog {
   private final JdbcTemplate db;
-  private final FosProperties p;
-  private final String cluster;
+  private volatile FosProperties p;
+  private volatile String cluster;
+
+  void useCluster(String next) { cluster = next; }
 
   public KafkaMessageLog(
       JdbcTemplate db, FosProperties p, @Value("${fos.kafka.cluster-id:primary}") String cluster) {
@@ -53,5 +56,10 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(cluster_id,topic,partition_id,of
     } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException(e);
     }
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (change.group().equals("Delivery")) p = change.fos();
   }
 }

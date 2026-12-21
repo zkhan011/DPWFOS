@@ -8,7 +8,7 @@ workers and Kafka enabled. Existing production routes are unchanged.
 
 1. Set `FOS_SIMULATOR_FMS_HOSTS` to a comma-separated list of approved receiver
    hostnames or IP addresses (no schemes or ports), for example `localhost,10.20.30.40`.
-   Restart FOS after changing the allowlist. Default hosts are localhost and 127.0.0.1.
+   Save the allowlist under Configuration → Simulator to apply it immediately on this instance. Default hosts are localhost and 127.0.0.1.
 2. If the FMS needs bearer authentication, set `FOS_SIMULATOR_FMS_TOKEN` on the
    server. Tokens are never returned to the browser, stored with jobs or written
    to audit records. Arbitrary authentication headers are not editable in the UI.

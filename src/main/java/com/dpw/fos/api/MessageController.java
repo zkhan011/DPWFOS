@@ -1,5 +1,7 @@
 package com.dpw.fos.api;
 
+import com.dpw.fos.config.ConfigUpdate;
+
 import com.dpw.fos.application.AcceptanceService;
 import com.dpw.fos.config.FosProperties;
 import com.dpw.fos.domain.*;
@@ -18,7 +20,7 @@ import org.springframework.web.bind.annotation.*;
 public class MessageController {
   private final AcceptanceService accept;
   private final InboxRepository repo;
-  private final FosProperties p;
+  private volatile FosProperties p;
   private final ObjectMapper mapper;
 
   public MessageController(
@@ -131,5 +133,10 @@ public class MessageController {
         code,
         r.state().equals("DELIVERED") ? "success" : r.state().toLowerCase(Locale.ROOT),
         Map.of("receiptId", r.receiptId(), "state", r.state()));
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (change.group().equals("Delivery")) p = change.fos();
   }
 }

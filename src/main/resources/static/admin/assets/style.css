@@ -57,3 +57,20 @@ input[type=checkbox][role=switch]::before {content:"";display:block;width:1rem;h
 input[type=checkbox][role=switch]:checked {background:#4736a1}
 input[type=checkbox][role=switch]:checked::before {transform:translateX(1.05rem)}
 @media(forced-colors:active){input[type=checkbox][role=switch]{appearance:auto}.toggle-group input:checked + span{outline:2px solid Highlight}}
+.test-grid,.config-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:16px 0}
+.test-grid>*,.config-grid>*{min-width:0}
+#test-jobs [hidden],.config-group[hidden]{display:none!important}
+#test-jobs pre{height:380px;margin:10px 0;background:#191941;color:#e8f7fa;line-height:1.65}
+#test-jobs .table-wrap{max-height:440px;overflow:auto}
+#mapping-table td{white-space:normal;overflow-wrap:anywhere;max-width:340px}
+#test-summary:not(:empty){margin:16px 0;padding:12px 16px;border-left:4px solid #38af9e;background:#ecfaf7;font-weight:600}
+#test-edit{margin-bottom:14px}#test-input{font-family:ui-monospace,monospace}
+.config-group{padding:16px 0;border-top:1px solid var(--line)}
+.config-group summary{cursor:pointer;font-size:17px;font-weight:650}
+.config-group small,.config-grid code{display:block;font-size:12px;overflow-wrap:anywhere;color:var(--muted);font-weight:400;margin:6px 0}
+.config-grid label,.config-grid fieldset{margin:0;min-width:0}
+.config-grid>div{background:#fafafe;border:1px solid var(--line);border-radius:8px;padding:16px}
+.config-grid label,.config-grid legend{font-size:14px;font-weight:650;color:var(--ink)}
+.config-grid .setting-help{font-size:13px;line-height:1.5;font-weight:400;color:var(--muted);margin:6px 0 12px}
+@media(max-width:900px){.test-grid,.config-grid{grid-template-columns:1fr}}
+.config-grid .setting-help{display:block}.config-grid>[hidden]{display:none!important}

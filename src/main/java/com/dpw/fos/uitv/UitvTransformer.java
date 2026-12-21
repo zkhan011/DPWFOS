@@ -1,5 +1,7 @@
 package com.dpw.fos.uitv;
 
+import com.dpw.fos.config.ConfigUpdate;
+
 import com.fasterxml.jackson.core.*;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.*;
@@ -19,7 +21,7 @@ public class UitvTransformer {
           "SOC");
   private static final List<String> FUEL =
       List.of("FuelLevel", "FuelLevelPercent", "FuelPercentage", "Fuel Level");
-  private final UitvProperties p;
+  private volatile UitvProperties p;
   private final Clock clock;
   private final ObjectMapper mapper =
       new ObjectMapper(
@@ -234,5 +236,10 @@ public class UitvTransformer {
         && !(n.isNumber() && n.doubleValue() == 0)
         && !(n.isTextual() && n.textValue().isEmpty())
         && !(n.isContainerNode() && n.isEmpty());
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (change.group().equals("UITV")) p = change.uitv();
   }
 }

@@ -1,5 +1,7 @@
 package com.dpw.fos.tos;
 
+import com.dpw.fos.config.ConfigUpdate;
+
 import static com.dpw.fos.tos.SourceRow.Hold;
 
 import com.fasterxml.jackson.databind.*;
@@ -11,7 +13,7 @@ import org.springframework.stereotype.Component;
 @Component
 class JobMapper {
   private final ObjectMapper json;
-  private final TosRules r;
+  private volatile TosRules r;
 
   private final LocationMappings locations;
 
@@ -159,5 +161,10 @@ class JobMapper {
     if (rows.size() != ("N".equals(twin) ? 1 : 2))
       throw new Hold("jobDetails: incomplete or conflicting lift group");
     return new Mapping(business, lifecycle);
+  }
+
+  @org.springframework.context.event.EventListener
+  public void applySettings(ConfigUpdate change) {
+    if (change.isTos()) r = change.tos();
   }
 }
