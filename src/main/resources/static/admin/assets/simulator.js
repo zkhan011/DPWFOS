@@ -29,7 +29,14 @@
     if (response.redirected) throw new Error('Session expired. Sign in again; copy your draft before refreshing.');
     let body;
     try { body = await response.json(); } catch (_) { throw new Error('Session expired or server unavailable. Copy your draft before refreshing.'); }
-    if (!response.ok) throw new Error(body.error || ('Request failed: HTTP ' + response.status));
+    if (!response.ok) {
+      const hints = {
+        REAL_POSITION_REQUIRED: 'No usable position. Select the logged-in vehicle, choose its location and click Confirm real position.',
+        UNMAPPED_REAL_POSITION: 'The position has no approved mapping. Check fos.tos.locations.',
+        NEWER_OR_FRESH_POSITION_EXISTS: 'A recent position already exists. Review the live position before sending.'
+      };
+      throw new Error(hints[body.error] || body.error || ('Request failed: HTTP ' + response.status));
+    }
     return body;
   }
   function table(id, rows, keys, empty) {
@@ -60,7 +67,7 @@
     el('real-position').hidden = settings?.mode !== 'REAL' || dirty;
     el('confirm-position').disabled = !connected || !selected || dirty;
     el('last-position').textContent = selected?.current_pos
-      ? `Last known: ${selected.current_pos} · ${selected.manual_by ? 'Manual' : 'VehicleStatus'} · ${new Date(selected.observed).toLocaleString()}`
+      ? `${selected.last_known ? 'Last known' : 'Recent'}: ${selected.current_pos} · ${selected.manual_by ? 'Manual' : 'VehicleStatus'} · ${new Date(selected.observed).toLocaleString()}`
       : selected ? 'No position recorded.' : 'Choose a logged-in vehicle first.';
     el('sim-session').hidden = settings?.mode === 'REAL';
     el('mock-options').hidden = settings?.mode === 'REAL';
@@ -72,6 +79,11 @@
       const data = await request('/status');
       if (revision !== null && revision !== data.settings.revision && dirty)
         result('FMS settings changed in another session. Your edits are preserved. Reload settings before saving; your old revision will be rejected.');
+      if (JSON.stringify(snapshot?.locationKeys) !== JSON.stringify(data.locationKeys)) {
+        const keys = data.locationKeys || [];
+        el('real-pos').replaceChildren(new Option(keys.length ? 'Choose location' : 'Configure fos.tos.locations first', ''),
+          ...keys.map(key => new Option(key, key)));
+      }
       snapshot = data; if (!dirty) revision = data.settings.revision; connected = true;
       if (!dirty) { mode.value = data.settings.mode; url.value = data.settings.fms_url; idem.checked = data.settings.idempotency_confirmed; }
       el('live-status').textContent = 'Live · ' + new Date().toLocaleTimeString();
@@ -98,8 +110,8 @@
     if (!currentPos) return result('Enter a verified location key from TOS job orders.');
     if (!window.confirm(`Confirm ${vehicle} is now at ${currentPos}? This can release waiting jobs.`)) return;
     try {
-      const saved = await request('/manual-position', {vehicle, currentPos}, tosBase);
-      result(`Recorded ${vehicle} at ${currentPos}. Valid for ${saved.freshSeconds} seconds. Check fromPosition before sending.`);
+      await request('/manual-position', {vehicle, currentPos}, tosBase);
+      result(`Recorded ${vehicle} at ${currentPos}. Preview the job to verify fromPosition.`);
       el('real-pos').value = '';
       await refresh();
     } catch (error) { result(error.message); }
@@ -254,7 +266,20 @@
   el('job-editor').addEventListener('submit', async event => {
     event.preventDefault();
     if (send.disabled) return;
-    if (snapshot.settings.mode === 'REAL' && !window.confirm('Send this job through FOS to the real FMS at ' + snapshot.settings.fms_url + '?')) return;
+    if (snapshot.settings.mode === 'REAL') {
+      let summary = '';
+      try {
+        const job = JSON.parse(editor.value);
+        const ids = raw() ? job.recapObjs.recapObj.map(row => row.che_carry)
+          : job.jobState === 'DISPATCH' ? [job.vehicleId] : [];
+        for (const id of new Set(ids)) {
+          const v = snapshot.vehicles.find(item => item.origin === 'REAL' && item.vehicle_id === id);
+          if (v?.current_pos) summary += '\n' + id + (v.last_known ? ' · LAST KNOWN ' : ' · ') +
+            v.current_pos + ' · ' + new Date(v.observed).toLocaleString();
+        }
+      } catch { return result('Check the job JSON before sending.'); }
+      if (!window.confirm('Send to ' + snapshot.settings.fms_url + '? FOS resolves dispatch fromPosition at submission.' + summary)) return;
+    }
     sending = true; updateGate();
     try {
       await submitJob(false);

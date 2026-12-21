@@ -164,13 +164,17 @@ class JobIngestion {
         db.queryForList(
             """
             SELECT current_pos FROM tos_vehicle_position WHERE origin=? AND vehicle_id=?
-            AND event_time BETWEEN now()-(? * interval '1 second') AND now()
+            AND current_pos IS NOT NULL AND event_time <= clock_timestamp()
+            AND (origin='REAL' OR event_time >= clock_timestamp()-(? * interval '1 second'))
             """,
             String.class,
             route.positionOrigin(),
             vehicle,
             r.freshSeconds());
-    if (positions.isEmpty()) throw new Hold("VehicleStatus.currentPos: missing or stale");
+    if (positions.isEmpty())
+      throw new Hold("REAL".equals(route.positionOrigin())
+          ? "No usable position. Confirm the vehicle location in TOS job orders."
+          : "VehicleStatus.currentPos: missing or stale");
     var m = mapper.map(rows, mapper.current(positions.getFirst()));
     var business = m.business();
     var comparable = business.deepCopy();

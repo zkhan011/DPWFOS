@@ -39,7 +39,7 @@
 <a href="<c:url value='/admin#modules'/>">Simulator controls</a>
 </section>
 <section class="panel" id="positions"><h2>Vehicle sessions and positions</h2>
-<p>Verify the vehicle’s actual location before confirming a missing or stale position. Confirmation can release waiting jobs and expires after ${freshSeconds} seconds.</p>
+<p>FOS uses the last known real position after ${freshSeconds} seconds without an update. Verify the vehicle’s actual location before confirming a missing or outdated position. Confirmation can release waiting jobs.</p>
 <c:choose><c:when test="${empty locations}"><p>Configure fos.tos.locations to enable manual confirmation.</p></c:when>
 <c:otherwise><form id="manual-position" action="<c:url value='/admin/tos/manual-position'/>" method="post">
 <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}">

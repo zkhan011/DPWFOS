@@ -26,8 +26,9 @@
 <button type="button" id="apply-vehicle">Apply vehicle to draft</button>
 <form id="sim-session"><label>Simulated vehicle<input id="sim-vehicle" value="SIM-TRUCK-01" maxlength="128" required></label><button name="action" value="IN" type="submit">Simulate login</button><button name="action" value="OUT" type="submit">Simulate logout</button><label>currentPos<input id="sim-pos" value="QC01"></label><button type="button" id="sim-status">Simulate VehicleStatus</button></form>
 <div id="real-position" hidden>
+<p class="fine">Real dispatch fills fromPosition from VehicleStatus or the last known position. If missing or outdated, confirm the actual location below.</p>
 <p id="last-position" class="fine"></p>
-<label>Verified currentPos for selected vehicle<input id="real-pos" maxlength="128" placeholder="Exact configured location key"></label>
+<label>Verified currentPos for selected vehicle<select id="real-pos"><option value="">Choose location</option></select></label>
 <button type="button" id="confirm-position">Confirm real position</button>
 <a href="<c:url value='/admin/tos#positions'/>" target="_blank" rel="noopener">View mapped locations</a>
 </div>

@@ -99,7 +99,7 @@ SELECT NOT EXISTS(
   SELECT 1 FROM tos_dispatch_position guard
   LEFT JOIN tos_vehicle_position p ON p.origin='REAL' AND p.vehicle_id=?
   WHERE guard.receipt_id=? AND (p.current_pos IS DISTINCT FROM guard.current_pos
-    OR p.event_time NOT BETWEEN clock_timestamp()-guard.freshness_seconds*interval '1 second' AND clock_timestamp())
+    OR p.event_time IS NULL OR p.event_time > clock_timestamp())
   AND NOT EXISTS(SELECT 1 FROM delivery_attempt WHERE delivery_id=? AND destination IS NOT NULL))
 """,
             Boolean.class,

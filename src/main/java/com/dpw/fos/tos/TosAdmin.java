@@ -302,6 +302,7 @@ CROSS JOIN operational_policy ORDER BY s.event_time DESC LIMIT 100
           .forEach(x -> receipts.add(x.receiptId()));
       result = json.valueToTree(mapped);
     } else {
+      payload = simulator.prepareDraft(payload, mode);
       simulator.validate(payload);
       var body = RecapClient.JSON.readTree(payload);
       if (preview) return body;

@@ -144,16 +144,18 @@ class JobFlowIT {
   }
 
   @Test
-  void missingTelemetryDoesNotRefreshOldPosition() throws Exception {
+  void missingTelemetryUsesLastKnownWithoutChangingObservationTime() throws Exception {
     assertEquals("NEWER_OR_FRESH_POSITION_EXISTS",
         assertThrows(FosException.class, () -> confirm("T1", "QC01")).code);
     db.update("UPDATE tos_vehicle_position SET event_time=now()-interval '5 minutes'");
     var old = db.queryForMap("SELECT * FROM tos_vehicle_position");
     status(null);
     assertEquals(old, db.queryForMap("SELECT * FROM tos_vehicle_position"));
-    assertEquals("HOLD_FOR_REVIEW", poller.cycle(true, false).getFirst().status());
+    var queued = poller.cycle(true, false).getFirst();
+    assertEquals("QUEUED", queued.status());
+    assertEquals("QC01", queued.payload().at("/jobDetails/0/fromPosition/cranePosition/QCId").asText());
+    assertEquals(old, db.queryForMap("SELECT * FROM tos_vehicle_position"));
     confirm("T1", "QC01");
-    poller.cycle(true, false);
     assertEquals(1, commands());
     event("T1", "OUT");
     assertEquals("VEHICLE_NOT_LOGGED_IN",
@@ -361,6 +363,10 @@ class JobFlowIT {
     assertFalse(delivery.sessionReady(work));
     assertTrue(delivery.positionReady(work));
     db.update("UPDATE tos_vehicle_position SET event_time=now()-interval '5 minutes'");
+    assertTrue(delivery.positionReady(work));
+    db.update("UPDATE tos_vehicle_position SET event_time=now()+interval '5 minutes'");
+    assertFalse(delivery.positionReady(work));
+    db.update("DELETE FROM tos_vehicle_position");
     assertFalse(delivery.positionReady(work));
     assertEquals(1, commands());
   }
